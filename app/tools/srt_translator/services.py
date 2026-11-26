@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from datetime import datetime
 import json
+import logging
 import re
 import sys
 import time
@@ -34,6 +36,9 @@ import aiohttp
 import pysrt
 
 from app.core import settings_store
+from app.core.logger import api_logger
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Constants / defaults
@@ -251,10 +256,10 @@ def _coerce_to_list(data: Any) -> list[dict[str, Any]] | None:
     return cleaned or None
 
 
-def _validate_translations(
+def _extract_valid_translations(
     parsed: list[dict[str, Any]], expected_ids: Sequence[int]
-) -> dict[int, str]:
-    """Ensure every expected id came back with a non-empty string 'text'."""
+) -> tuple[dict[int, str], list[int]]:
+    """Extract valid {id: text} pairs and identify missing expected ids."""
     result: dict[int, str] = {}
     for item in parsed:
         try:
@@ -266,6 +271,14 @@ def _validate_translations(
             result[key] = value.strip()
 
     missing = [i for i in expected_ids if i not in result]
+    return result, missing
+
+
+def _validate_translations(
+    parsed: list[dict[str, Any]], expected_ids: Sequence[int]
+) -> dict[int, str]:
+    """Ensure every expected id came back with a non-empty string 'text'."""
+    result, missing = _extract_valid_translations(parsed, expected_ids)
     if missing:
         raise SRTFormatError(
             f"Response missing {len(missing)}/{len(expected_ids)} entries "
@@ -318,29 +331,80 @@ async def translate_chunk(
     config: TranslationConfig,
     chunk: Sequence[pysrt.SubRipItem],
 ) -> dict[int, str]:
-    """Translate one chunk with retries on format / network failures.
+    """Translate one chunk with retries, partial result recovery, and bisection fallback.
 
-    Retries after the first use a hardened user message explicitly telling
-    the model to return pure JSON.
+    If the model returns a partial list of translations (omitting some IDs),
+    we keep the valid translations and retry ONLY the missing items.
+    If a sub-chunk still fails after retries, we bisect it into smaller halves,
+    or fall back to original text so a single line never aborts the file.
     """
-    system_prompt = _build_system_prompt(config)
-    expected_ids = [item.index for item in chunk]
-    last_error: Exception | None = None
+    if not chunk:
+        return {}
 
-    for attempt in range(config.max_retries + 1):
+    system_prompt = _build_system_prompt(config)
+    remaining_items = list(chunk)
+    collected_translations: dict[int, str] = {}
+
+    attempt = 0
+    while remaining_items and attempt <= config.max_retries:
+        expected_ids = [item.index for item in remaining_items]
+        user_message = _build_user_message(config, remaining_items, strict=attempt > 0)
         try:
-            user_message = _build_user_message(config, chunk, strict=attempt > 0)
             raw = await _ollama_chat(session, config, system_prompt, user_message)
             parsed = _extract_json(raw)
-            return _validate_translations(parsed, expected_ids)
+            valid, missing_ids = _extract_valid_translations(parsed, expected_ids)
+            collected_translations.update(valid)
+
+            if not missing_ids:
+                return collected_translations
+
+            # If at least some IDs were translated, only retry the missing ones
+            if valid:
+                logger.info(
+                    f"[srt-translator] Chunk (ids {expected_ids[0]}-{expected_ids[-1]}): "
+                    f"đã dịch được {len(valid)}/{len(expected_ids)} câu, tiếp tục dịch {len(missing_ids)} câu còn thiếu: {missing_ids[:5]}..."
+                )
+                missing_set = set(missing_ids)
+                remaining_items = [item for item in remaining_items if item.index in missing_set]
+            else:
+                attempt += 1
+                if attempt <= config.max_retries:
+                    await asyncio.sleep(1.0 * attempt)
+
         except (SRTFormatError, aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            last_error = exc
-            if attempt < config.max_retries:
-                await asyncio.sleep(1.5 * (attempt + 1))
-    raise SRTTranslationError(
-        f"Chunk (ids {expected_ids[0]}-{expected_ids[-1]}) failed after "
-        f"{config.max_retries + 1} attempts: {last_error}"
-    ) from last_error
+            logger.warning(
+                f"[srt-translator] Chunk (ids {expected_ids[0]}-{expected_ids[-1]}) lần {attempt + 1} lỗi: {exc}"
+            )
+            attempt += 1
+            if attempt <= config.max_retries:
+                await asyncio.sleep(1.0 * attempt)
+
+    # If there are still missing items after retries:
+    # If more than 1 item remained, attempt bisection (split in half)
+    if len(remaining_items) > 1:
+        mid = len(remaining_items) // 2
+        logger.info(
+            f"[srt-translator] Tách nhỏ chunk thành 2 nhóm ({len(remaining_items[:mid])} và {len(remaining_items[mid:])} câu) để dịch lại..."
+        )
+        first_half = await translate_chunk(session, config, remaining_items[:mid])
+        second_half = await translate_chunk(session, config, remaining_items[mid:])
+        collected_translations.update(first_half)
+        collected_translations.update(second_half)
+        return collected_translations
+
+    # If single remaining items still failed after all attempts:
+    # Retain original text and log warning so the translation job completes successfully.
+    for item in remaining_items:
+        if item.index not in collected_translations:
+            logger.warning(
+                f"[srt-translator] Không thể dịch câu id {item.index} sau {config.max_retries + 1} lần thử. Giữ nguyên văn bản gốc."
+            )
+            api_logger.warning(
+                f"[srt-translator] Subtitle id {item.index} giữ nguyên bản gốc do model không dịch: {item.text[:50]!r}"
+            )
+            collected_translations[item.index] = item.text
+
+    return collected_translations
 
 
 # ---------------------------------------------------------------------------
@@ -405,6 +469,41 @@ async def translate_subtitles(
     return _merge_into_subtitles(subs, all_translations)
 
 
+def load_srt(path: str | Path) -> pysrt.SubRipFile:
+    """Load an SRT file tolerating common encodings (UTF-8-SIG with BOM, UTF-8, CP1258, Latin-1)."""
+    p = Path(path)
+    raw = p.read_bytes()
+    if not raw:
+        raise SRTTranslationError("File trống — không có nội dung phụ đề.")
+
+    text = None
+    for encoding in ("utf-8-sig", "utf-8", "cp1258", "latin-1"):
+        try:
+            text = raw.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        raise SRTTranslationError("Không đọc được nội dung file (định dạng ký tự không hỗ trợ).")
+
+    subs = pysrt.from_string(text)
+    if not len(subs):
+        raise SRTTranslationError("File không chứa phụ đề SRT hợp lệ nào.")
+    return subs
+
+
+def _log_file_error(dest_dir: Path, file_path: Path, error_message: str) -> None:
+    """Append error details for a file to an error.log file in the output folder."""
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        log_file = dest_dir / "error.log"
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with open(log_file, "a", encoding="utf-8") as f:
+            f.write(f"[{now_str}] {file_path.name} ({file_path}) -> Error: {error_message}\n")
+    except Exception as log_exc:
+        api_logger.error(f"[srt-translator] Không thể ghi file log lỗi tại {dest_dir}: {log_exc}")
+
+
 async def translate_files(
     source_dir: str | Path,
     dest_dir: str | Path,
@@ -415,8 +514,8 @@ async def translate_files(
 ) -> list[dict[str, str]]:
     """Translate every ``.srt`` under *source_dir* into *dest_dir*.
 
-    Returns a per-file report: ``{"source", "output", "entries", "status"}``.
-    A failure on one file is recorded and does not stop the rest.
+    Returns a per-file report: ``{"source", "file", "output", "entries", "status", "error"}``.
+    A failure on one file is recorded, logged, and does not stop the rest.
 
     *on_file_done* (when given) is called synchronously with each finished
     entry — used by the web UI to stream per-file progress.
@@ -434,19 +533,29 @@ async def translate_files(
     for i, src in enumerate(files, start=1):
         if progress:
             progress("file", i, len(files))
+        out_path = build_output_path(src, dest_root, source_root, config.target_code)
         entry: dict[str, str] = {
             "source": str(src),
-            "output": str(build_output_path(src, dest_root, source_root, config.target_code)),
+            "file": src.name,
+            "filename": src.name,
+            "output": str(out_path),
+            "output_path": str(out_path),
             "entries": "0",
             "status": "ok",
+            "error": "",
         }
         try:
-            subs = pysrt.open(str(src))
+            subs = load_srt(src)
             entry["entries"] = str(len(subs))
             translated = await translate_subtitles(subs, config)
             translated.save(entry["output"], encoding="utf-8")
-        except (SRTTranslationError, pysrt.Error, OSError) as exc:
-            entry["status"] = f"error: {exc}"
+        except Exception as exc:
+            err_msg = str(exc)
+            entry["status"] = f"error: {err_msg}"
+            entry["error"] = err_msg
+            logger.error(f"[srt-translator] Lỗi khi dịch file '{src}': {exc}", exc_info=True)
+            api_logger.error(f"[srt-translator] Lỗi khi dịch file '{src}': {exc}")
+            _log_file_error(dest_root, src, err_msg)
         report.append(entry)
         if on_file_done:
             on_file_done(entry)
@@ -524,6 +633,9 @@ def main(argv: Sequence[str] | None = None) -> int:
               f"({row['entries']} entries, {row['status']})")
     elapsed = time.monotonic() - started
     print(f"Done in {elapsed:.1f}s — {len(report) - len(failed)} ok, {len(failed)} failed.")
+    if failed:
+        error_log = Path(args.dest_dir) / "error.log"
+        print(f"  [!] Danh sách file lỗi đã được ghi vào log: {error_log}")
     return 1 if failed else 0
 
 

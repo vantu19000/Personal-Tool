@@ -362,6 +362,11 @@
 
                 // Populate models
                 const fallback = "translategemma:4b";
+                let savedModel = null;
+                try {
+                    savedModel = localStorage.getItem("srt_translator_batch_model");
+                } catch (_) {}
+
                 for (const select of modelSelects) {
                     select.innerHTML = "";
                     for (const name of data.models) {
@@ -370,7 +375,9 @@
                         opt.textContent = name;
                         select.appendChild(opt);
                     }
-                    if (data.models.includes(fallback)) {
+                    if (savedModel && data.models.includes(savedModel)) {
+                        select.value = savedModel;
+                    } else if (data.models.includes(fallback)) {
                         select.value = fallback;
                     } else if (data.models.length > 0) {
                         select.value = data.models[0];
@@ -464,6 +471,70 @@
         const progressBox = document.getElementById("batch-progress");
         const fileList = document.getElementById("batch-file-list");
         const finalStatus = document.getElementById("batch-final-status");
+
+        const STORAGE_KEY_SOURCE = "srt_translator_batch_source";
+        const STORAGE_KEY_OUTPUT = "srt_translator_batch_output";
+        const STORAGE_KEY_TARGET = "srt_translator_batch_target";
+        const STORAGE_KEY_MODEL = "srt_translator_batch_model";
+
+        // Restore saved folder paths and options from localStorage on page load
+        try {
+            const savedSource = localStorage.getItem(STORAGE_KEY_SOURCE);
+            if (savedSource && sourceInput && !sourceInput.value) {
+                sourceInput.value = savedSource;
+            }
+            const savedOutput = localStorage.getItem(STORAGE_KEY_OUTPUT);
+            if (savedOutput && outputInput && !outputInput.value) {
+                outputInput.value = savedOutput;
+            }
+            const savedTarget = localStorage.getItem(STORAGE_KEY_TARGET);
+            if (savedTarget && targetSelect) {
+                targetSelect.value = savedTarget;
+            }
+            const savedModel = localStorage.getItem(STORAGE_KEY_MODEL);
+            if (savedModel && modelSelect) {
+                modelSelect.value = savedModel;
+            }
+        } catch (_) {}
+
+        // Persist folder paths on input, change, or blur
+        if (sourceInput) {
+            const persistSource = () => {
+                try {
+                    localStorage.setItem(STORAGE_KEY_SOURCE, sourceInput.value.trim());
+                } catch (_) {}
+            };
+            sourceInput.addEventListener("input", persistSource);
+            sourceInput.addEventListener("change", persistSource);
+            sourceInput.addEventListener("blur", persistSource);
+        }
+
+        if (outputInput) {
+            const persistOutput = () => {
+                try {
+                    localStorage.setItem(STORAGE_KEY_OUTPUT, outputInput.value.trim());
+                } catch (_) {}
+            };
+            outputInput.addEventListener("input", persistOutput);
+            outputInput.addEventListener("change", persistOutput);
+            outputInput.addEventListener("blur", persistOutput);
+        }
+
+        if (targetSelect) {
+            targetSelect.addEventListener("change", () => {
+                try {
+                    localStorage.setItem(STORAGE_KEY_TARGET, targetSelect.value);
+                } catch (_) {}
+            });
+        }
+
+        if (modelSelect) {
+            modelSelect.addEventListener("change", () => {
+                try {
+                    localStorage.setItem(STORAGE_KEY_MODEL, modelSelect.value);
+                } catch (_) {}
+            });
+        }
 
         function setBusy(isBusy) {
             if (startBtn) startBtn.disabled = isBusy;
@@ -600,6 +671,13 @@
                 return;
             }
 
+            try {
+                localStorage.setItem(STORAGE_KEY_SOURCE, source);
+                localStorage.setItem(STORAGE_KEY_OUTPUT, output);
+                if (targetSelect) localStorage.setItem(STORAGE_KEY_TARGET, targetSelect.value);
+                if (modelSelect) localStorage.setItem(STORAGE_KEY_MODEL, modelSelect.value);
+            } catch (_) {}
+
             const formData = new FormData();
             formData.append("source_folder", source);
             formData.append("output_folder", output);
@@ -622,11 +700,15 @@
                 for await (const event of stream.events()) {
                     if (event.type === "start") continue;
                     if (event.type === "file_done" || event.type === "file_error") {
-                        appendFileRow(
-                            event.file,
-                            event.type === "file_done",
-                            event.type === "file_error" ? (event.error || "") : (event.output_path || ""),
-                        );
+                        const filename = event.file || event.filename || (event.source ? event.source.split(/[/\\]/).pop() : "File");
+                        const isOk = event.type === "file_done";
+                        let detail = "";
+                        if (!isOk) {
+                            detail = event.error || (event.status && event.status.startsWith("error:") ? event.status.slice(6).trim() : event.status || "Lỗi khi xử lý file");
+                        } else {
+                            detail = event.output_path || event.output || "";
+                        }
+                        appendFileRow(filename, isOk, detail);
                     }
                     if (event.type === "done") {
                         finished = true;
@@ -639,7 +721,11 @@
                             finalStatus.textContent = I18N.done_success.replace('{ok}', ok).replace('{total}', total).replace('{folder}', event.output_folder);
                         } else {
                             finalStatus.className = "text-xs sm:text-sm font-semibold text-amber-600 dark:text-amber-400";
-                            finalStatus.textContent = I18N.done_with_errors.replace('{ok}', ok).replace('{failed}', failed);
+                            let statusText = I18N.done_with_errors.replace('{ok}', ok).replace('{failed}', failed);
+                            if (event.error_log) {
+                                statusText += " (Đã lưu log lỗi vào: error.log)";
+                            }
+                            finalStatus.textContent = statusText;
                         }
                         break;
                     }

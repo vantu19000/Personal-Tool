@@ -12,15 +12,18 @@ GET  /tools/srt-translator/folder/scan — lists the .srt files under a folder.
 """
 import asyncio
 import json
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 import pysrt
 
+from app.core.logger import api_logger
 from app.core.templates import templates
 from app.tools.srt_translator import services
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # Target languages offered in the form: code -> (label, filename suffix)
@@ -76,13 +79,17 @@ async def srt_translator_translate(
     target: str = Form("vi"),
 ):
     """Translate one uploaded .srt file and return it as a download."""
+    fname = file.filename or "unknown.srt"
     if target not in LANGUAGES:
+        api_logger.warning(f"[srt-translator] Ngôn ngữ đích không hợp lệ '{target}' cho file '{fname}'")
         raise HTTPException(status_code=400, detail=f"Ngôn ngữ đích không hợp lệ: {target}")
     if not model or not model.strip():
+        api_logger.warning(f"[srt-translator] Tên model để trống cho file '{fname}'")
         raise HTTPException(status_code=400, detail="Tên model không được để trống.")
 
     raw = await file.read()
     if not raw:
+        api_logger.warning(f"[srt-translator] File rỗng: '{fname}'")
         raise HTTPException(status_code=400, detail="File trống — không có nội dung để dịch.")
 
     # Tolerate common encodings of wild SRT files (BOM, Windows-1258, cp1252...).
@@ -94,12 +101,19 @@ async def srt_translator_translate(
         except UnicodeDecodeError:
             continue
     if text is None:
+        api_logger.error(f"[srt-translator] Không đọc được nội dung file (lỗi encoding) cho '{fname}'")
         raise HTTPException(status_code=400, detail="Không đọc được nội dung file (định dạng ký tự).")
 
     # NOTE: use pysrt.from_string — SubRipFile(str) in this pysrt version
     # merely creates a list of characters, it does NOT parse the SRT text.
-    subs = pysrt.from_string(text)
+    try:
+        subs = pysrt.from_string(text)
+    except Exception as exc:
+        api_logger.error(f"[srt-translator] Parse SRT thất bại cho '{fname}': {exc}", exc_info=True)
+        raise HTTPException(status_code=400, detail=f"Lỗi parse phụ đề SRT: {exc}")
+
     if not len(subs):
+        api_logger.warning(f"[srt-translator] File không có phụ đề SRT hợp lệ nào: '{fname}'")
         raise HTTPException(status_code=400, detail="File không có phụ đề SRT hợp lệ nào.")
 
     target_language, target_code = LANGUAGES[target]
@@ -112,7 +126,11 @@ async def srt_translator_translate(
     try:
         translated = await services.translate_subtitles(subs, config)
     except services.SRTTranslationError as exc:
+        api_logger.error(f"[srt-translator] Dịch thất bại cho file '{fname}': {exc}", exc_info=True)
         raise HTTPException(status_code=502, detail=f"Dịch thất bại: {exc}")
+    except Exception as exc:
+        api_logger.error(f"[srt-translator] Lỗi không xác định khi dịch file '{fname}': {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Lỗi khi dịch file: {exc}")
 
     stem = (file.filename or "subtitles").rsplit("/", 1)[-1]
     if stem.lower().endswith(".srt"):
@@ -211,11 +229,29 @@ async def srt_translator_folder(
                 is_ok = entry.get("status") == "ok"
                 ok += int(is_ok)
                 failed += int(not is_ok)
-                evt = {"type": "file_done" if is_ok else "file_error", "index": index + 1, **entry}
+                if not is_ok:
+                    api_logger.error(
+                        f"[srt-translator] Batch: File lỗi '{entry.get('source')}': {entry.get('error') or entry.get('status')}"
+                    )
+                evt = {
+                    "type": "file_done" if is_ok else "file_error",
+                    "index": index + 1,
+                    "file": entry.get("file") or Path(entry.get("source", "")).name,
+                    "output_path": entry.get("output", ""),
+                    "error": entry.get("error", "") or (entry.get("status", "") if not is_ok else ""),
+                    **entry,
+                }
                 yield line(evt)
             # Surface any unexpected pipeline error (per-file errors are already caught).
             await task
-            yield line({"type": "done", "total": total, "ok": ok, "failed": failed, "output_folder": str(out)})
+            yield line({
+                "type": "done",
+                "total": total,
+                "ok": ok,
+                "failed": failed,
+                "output_folder": str(out),
+                "error_log": str(out / "error.log") if failed > 0 else None,
+            })
         finally:
             # Client disconnected mid-run: stop translating, keep finished files.
             if not task.done():
