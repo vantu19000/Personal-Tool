@@ -9,7 +9,7 @@
     <section class="rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/90 dark:border-slate-800/80 p-6 sm:p-8 shadow-xs">
         <div class="flex items-center gap-3.5">
             <div class="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <i data-lucide="image" class="w-6 h-6"></i>
+                <i data-lucide="type" class="w-6 h-6"></i>
             </div>
             <div>
                 <h1 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -25,21 +25,116 @@
         </div>
     </section>
 
-    <!-- Slug form -->
-    <form id="slufy-form" method="post" action="/tools/slufy/slug"
-          class="rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/90 dark:border-slate-800/80 p-6 sm:p-8 shadow-xs space-y-5">
+    <!-- Main Card: Input Textarea + Actions + Case Conversion Buttons -->
+    <section class="rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/90 dark:border-slate-800/80 p-6 sm:p-8 shadow-xs space-y-5">
         <div>
-            <label for="slufy-input" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">{{ t('slufy.input_label') }}</label>
-            <textarea id="slufy-input" name="text" rows="3"
-                      class="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50/60 dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition leading-relaxed"
-                      placeholder="{{ t('slufy.input_placeholder') }}"
-                      required></textarea>
+            <div class="flex items-center justify-between mb-2">
+                <label for="slufy-input" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
+                    {{ t('slufy.input_label') }}
+                </label>
+                <!-- Quick feedback toast -->
+                <div id="slufy-toast" class="opacity-0 transition-opacity duration-300 text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 pointer-events-none">
+                    <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
+                    <span id="slufy-toast-text"></span>
+                </div>
+            </div>
+
+            <!-- Textarea -->
+            <div class="relative">
+                <textarea id="slufy-input" name="text" rows="5"
+                          class="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3 text-xs sm:text-sm bg-slate-50/60 dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition leading-relaxed resize-y font-normal"
+                          placeholder="{{ t('slufy.input_placeholder') }}"></textarea>
+            </div>
+
+            <!-- Action Toolbar & Live Stats under Textarea -->
+            <div class="mt-2.5 flex flex-wrap items-center justify-between gap-3 pt-1">
+                <!-- Left: Quick utility buttons -->
+                <div class="flex items-center gap-2">
+                    <button type="button" id="slufy-copy-input" title="{{ t('slufy.copy_text') }}"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-emerald-600 dark:hover:text-emerald-400 transition cursor-pointer shadow-2xs">
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                        <span>{{ t('slufy.copy_text') }}</span>
+                    </button>
+                    <button type="button" id="slufy-clear" title="{{ t('slufy.clear_text') }}"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-200 dark:hover:border-rose-900 transition cursor-pointer shadow-2xs">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        <span>{{ t('slufy.clear_text') }}</span>
+                    </button>
+                </div>
+
+                <!-- Right: Character, Word, and Line Counter -->
+                <div class="text-[11px] sm:text-xs font-mono text-slate-400 dark:text-slate-500 flex items-center gap-2.5">
+                    <span>{{ t('slufy.char_count') }}: <strong id="stat-chars" class="text-slate-700 dark:text-slate-200">0</strong></span>
+                    <span>•</span>
+                    <span>{{ t('slufy.word_count') }}: <strong id="stat-words" class="text-slate-700 dark:text-slate-200">0</strong></span>
+                    <span>•</span>
+                    <span>{{ t('slufy.line_count') }}: <strong id="stat-lines" class="text-slate-700 dark:text-slate-200">0</strong></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Case Converter Buttons (Convert Case style) -->
+        <div class="pt-4 border-t border-slate-100 dark:border-slate-800/80">
+            <div class="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2.5 flex items-center justify-between">
+                <span>{{ t('slufy.case_transform_title') }}</span>
+                <span class="text-[11px] font-normal text-slate-400">{{ t('slufy.case_transform_hint') }}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Sentence case -->
+                <button type="button" data-case="sentence" title="{{ t('slufy.case_sentence_desc') }}"
+                        class="case-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-amber-400 hover:bg-amber-50/40 dark:hover:bg-slate-700/80 transition cursor-pointer shadow-2xs active:scale-[0.98]">
+                    <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">Sc</span>
+                    <span>{{ t('slufy.case_sentence') }}</span>
+                </button>
+
+                <!-- lower case -->
+                <button type="button" data-case="lower" title="{{ t('slufy.case_lower_desc') }}"
+                        class="case-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-lime-400 hover:bg-lime-50/40 dark:hover:bg-slate-700/80 transition cursor-pointer shadow-2xs active:scale-[0.98]">
+                    <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-lime-100 text-lime-800 dark:bg-lime-950/70 dark:text-lime-300">lc</span>
+                    <span>{{ t('slufy.case_lower') }}</span>
+                </button>
+
+                <!-- UPPER CASE -->
+                <button type="button" data-case="upper" title="{{ t('slufy.case_upper_desc') }}"
+                        class="case-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-sky-400 hover:bg-sky-50/40 dark:hover:bg-slate-700/80 transition cursor-pointer shadow-2xs active:scale-[0.98]">
+                    <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300">UC</span>
+                    <span>{{ t('slufy.case_upper') }}</span>
+                </button>
+
+                <!-- Capitalized Case -->
+                <button type="button" data-case="capitalized" title="{{ t('slufy.case_capitalized_desc') }}"
+                        class="case-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-purple-400 hover:bg-purple-50/40 dark:hover:bg-slate-700/80 transition cursor-pointer shadow-2xs active:scale-[0.98]">
+                    <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300">CC</span>
+                    <span>{{ t('slufy.case_capitalized') }}</span>
+                </button>
+
+                <!-- Title Case -->
+                <button type="button" data-case="title" title="{{ t('slufy.case_title_desc') }}"
+                        class="case-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 dark:hover:bg-slate-700/80 transition cursor-pointer shadow-2xs active:scale-[0.98]">
+                    <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">TC</span>
+                    <span>{{ t('slufy.case_title') }}</span>
+                </button>
+
+                <!-- aLtErNaTiNg cAsE -->
+                <button type="button" data-case="alternating" title="{{ t('slufy.case_alternating_desc') }}"
+                        class="case-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-yellow-400 hover:bg-yellow-50/40 dark:hover:bg-slate-700/80 transition cursor-pointer shadow-2xs active:scale-[0.98]">
+                    <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-950/70 dark:text-yellow-300">aC</span>
+                    <span>{{ t('slufy.case_alternating') }}</span>
+                </button>
+
+                <!-- InVeRsE CaSe -->
+                <button type="button" data-case="inverse" title="{{ t('slufy.case_inverse_desc') }}"
+                        class="case-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-pink-400 hover:bg-pink-50/40 dark:hover:bg-slate-700/80 transition cursor-pointer shadow-2xs active:scale-[0.98]">
+                    <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-pink-100 text-pink-800 dark:bg-pink-950/70 dark:text-pink-300">iC</span>
+                    <span>{{ t('slufy.case_inverse') }}</span>
+                </button>
+            </div>
         </div>
 
         <p class="text-[11px] text-slate-400">{{ t('slufy.live_hint') }}</p>
-    </form>
+    </section>
 
-    <!-- Result -->
+    <!-- Slug Result Card -->
     <div id="slufy-result" class="hidden rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/90 dark:border-slate-800/80 p-6 sm:p-8 shadow-xs">
         <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mb-2">{{ t('slufy.result_title') }}</h2>
         <p id="slufy-error" class="hidden text-xs sm:text-sm text-rose-500 mt-2"></p>
@@ -47,7 +142,7 @@
             <div class="flex items-center gap-2 mt-2">
                 <code id="slufy-slug" class="flex-1 text-xs sm:text-sm font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-900/60 px-4 py-3 rounded-xl break-all select-all"></code>
                 <button id="slufy-copy" type="button" title="{{ t('slufy.copy_tooltip') }}"
-                        class="shrink-0 inline-flex items-center gap-1.5 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+                        class="shrink-0 inline-flex items-center gap-1.5 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer">
                     <i data-lucide="copy" class="w-4 h-4"></i>
                     <span>{{ t('common.copy') }}</span>
                 </button>
@@ -63,7 +158,18 @@
 {
     "unknown_error": {{ t('slufy.unknown_error') | tojson }},
     "connection_error": {{ t('slufy.connection_error', error='__ERR__') | tojson }},
-    "copy_error": {{ t('slufy.copy_error', error='__ERR__') | tojson }}
+    "copy_error": {{ t('slufy.copy_error', error='__ERR__') | tojson }},
+    "copied_notice": {{ t('slufy.copied_notice') | tojson }},
+    "copied_text_notice": {{ t('slufy.copied_text_notice') | tojson }},
+    "converted_notice": {{ t('slufy.converted_notice', case='__CASE__') | tojson }},
+    "empty_text_warning": {{ t('slufy.empty_text_warning') | tojson }},
+    "case_sentence": {{ t('slufy.case_sentence') | tojson }},
+    "case_lower": {{ t('slufy.case_lower') | tojson }},
+    "case_upper": {{ t('slufy.case_upper') | tojson }},
+    "case_capitalized": {{ t('slufy.case_capitalized') | tojson }},
+    "case_title": {{ t('slufy.case_title') | tojson }},
+    "case_alternating": {{ t('slufy.case_alternating') | tojson }},
+    "case_inverse": {{ t('slufy.case_inverse') | tojson }}
 }
 </script>
 
@@ -77,9 +183,129 @@ const slugEl = document.getElementById("slufy-slug");
 const copyBtn = document.getElementById("slufy-copy");
 const copiedEl = document.getElementById("slufy-copied");
 
+const copyInputBtn = document.getElementById("slufy-copy-input");
+const clearBtn = document.getElementById("slufy-clear");
+const toastEl = document.getElementById("slufy-toast");
+const toastTextEl = document.getElementById("slufy-toast-text");
+
+const statChars = document.getElementById("stat-chars");
+const statWords = document.getElementById("stat-words");
+const statLines = document.getElementById("stat-lines");
+
 let debounceTimer = null;
+let toastTimer = null;
 let currentSlug = "";
 
+// Unicode minor words for Title Case
+const MINOR_WORDS = new Set([
+    'a', 'an', 'the', 'and', 'but', 'or', 'for', 'nor', 'on', 'at', 'to', 'from', 'by', 'in', 'of', 'with', 'as',
+    'và', 'hoặc', 'của', 'trong', 'tại', 'cho', 'với', 'về', 'là'
+]);
+
+// Case transformation algorithms
+const CASE_TRANSFORMS = {
+    sentence: (str) => {
+        if (!str) return str;
+        const lower = str.toLowerCase();
+        return lower.replace(/(^|[.!?\n]+[\s]*)([\p{L}])/gu, (match, prefix, char) => prefix + char.toUpperCase());
+    },
+    lower: (str) => {
+        return str ? str.toLowerCase() : str;
+    },
+    upper: (str) => {
+        return str ? str.toUpperCase() : str;
+    },
+    capitalized: (str) => {
+        if (!str) return str;
+        return str.toLowerCase().replace(/(^|[^\p{L}\p{N}])([\p{L}])/gu, (match, prefix, char) => prefix + char.toUpperCase());
+    },
+    title: (str) => {
+        if (!str) return str;
+        const lower = str.toLowerCase();
+        return lower.replace(/(^|[:.!?\n]\s*|[^\p{L}\p{N}]+)([\p{L}\p{N}]+)/gu, (match, prefix, word, offset) => {
+            const isStart = offset === 0 || /[:.!?\n]\s*$/.test(prefix);
+            if (isStart || !MINOR_WORDS.has(word)) {
+                return prefix + word.charAt(0).toUpperCase() + word.slice(1);
+            }
+            return prefix + word;
+        });
+    },
+    alternating: (str) => {
+        if (!str) return str;
+        let upper = true;
+        return Array.from(str).map(ch => {
+            if (/\p{L}/u.test(ch)) {
+                upper = !upper;
+                return upper ? ch.toUpperCase() : ch.toLowerCase();
+            }
+            return ch;
+        }).join('');
+    },
+    inverse: (str) => {
+        if (!str) return str;
+        return Array.from(str).map(ch => {
+            if (ch === ch.toUpperCase()) {
+                return ch.toLowerCase();
+            }
+            return ch.toUpperCase();
+        }).join('');
+    }
+};
+
+const CASE_LABELS = {
+    sentence: I18N.case_sentence,
+    lower: I18N.case_lower,
+    upper: I18N.case_upper,
+    capitalized: I18N.case_capitalized,
+    title: I18N.case_title,
+    alternating: I18N.case_alternating,
+    inverse: I18N.case_inverse
+};
+
+// Clipboard helper
+async function copyToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+    } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+    }
+}
+
+// Inline toast feedback
+function showToast(message, isWarning = false) {
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTextEl.textContent = message;
+    if (isWarning) {
+        toastEl.className = "opacity-100 transition-opacity duration-300 text-xs font-semibold text-amber-500 dark:text-amber-400 flex items-center gap-1.5 pointer-events-none";
+    } else {
+        toastEl.className = "opacity-100 transition-opacity duration-300 text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 pointer-events-none";
+    }
+    toastTimer = setTimeout(() => {
+        toastEl.classList.remove("opacity-100");
+        toastEl.classList.add("opacity-0");
+    }, 2200);
+}
+
+// Update stats (chars, words, lines)
+function updateStats() {
+    const text = slufyInput.value || "";
+    const chars = text.length;
+    const words = text.trim() === "" ? 0 : (text.trim().match(/[\p{L}\p{N}]+/gu) || []).length;
+    const lines = text === "" ? 0 : text.split(/\r\n|\r|\n/).length;
+
+    statChars.textContent = chars.toLocaleString();
+    statWords.textContent = words.toLocaleString();
+    statLines.textContent = lines.toLocaleString();
+}
+
+// Fetch slug from server
 async function generateSlug(text) {
     errorEl.classList.add("hidden");
     successEl.classList.add("hidden");
@@ -108,8 +334,9 @@ async function generateSlug(text) {
     }
 }
 
-// Auto-generate slug as user types (debounced)
+// Handle typing / input
 slufyInput.addEventListener("input", () => {
+    updateStats();
     const text = slufyInput.value.trim();
     if (!text) {
         clearTimeout(debounceTimer);
@@ -123,7 +350,7 @@ slufyInput.addEventListener("input", () => {
     debounceTimer = setTimeout(() => generateSlug(text), 300);
 });
 
-// Allow Enter in the textarea to still work
+// Allow Enter key to trigger slug generation immediately
 slufyInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
@@ -135,22 +362,73 @@ slufyInput.addEventListener("keydown", (e) => {
     }
 });
 
+// Setup Case Converter Buttons
+document.querySelectorAll(".case-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+        const caseType = btn.getAttribute("data-case");
+        const transformFn = CASE_TRANSFORMS[caseType];
+        if (!transformFn) return;
+
+        const fullText = slufyInput.value;
+        if (!fullText) {
+            showToast(I18N.empty_text_warning, true);
+            slufyInput.focus();
+            return;
+        }
+
+        const start = slufyInput.selectionStart;
+        const end = slufyInput.selectionEnd;
+        const hasSelection = (start !== end && start != null && end != null);
+
+        if (hasSelection) {
+            const selectedText = fullText.substring(start, end);
+            const converted = transformFn(selectedText);
+            if (typeof slufyInput.setRangeText === "function") {
+                slufyInput.setRangeText(converted, start, end, "select");
+            } else {
+                slufyInput.value = fullText.substring(0, start) + converted + fullText.substring(end);
+            }
+        } else {
+            slufyInput.value = transformFn(fullText);
+        }
+
+        // Trigger input event to update stats and live slug
+        slufyInput.dispatchEvent(new Event("input"));
+        const caseLabel = CASE_LABELS[caseType] || caseType;
+        showToast(I18N.converted_notice.replace("__CASE__", caseLabel));
+    });
+});
+
+// Copy Input text
+copyInputBtn.addEventListener("click", async () => {
+    const text = slufyInput.value;
+    if (!text) {
+        showToast(I18N.empty_text_warning, true);
+        return;
+    }
+    try {
+        await copyToClipboard(text);
+        showToast(I18N.copied_text_notice);
+    } catch (err) {
+        showToast(I18N.copy_error.replace("__ERR__", err && err.message ? err.message : err), true);
+    }
+});
+
+// Clear Input text
+clearBtn.addEventListener("click", () => {
+    slufyInput.value = "";
+    updateStats();
+    clearTimeout(debounceTimer);
+    resultDiv.classList.add("hidden");
+    currentSlug = "";
+    slufyInput.focus();
+});
+
 // Copy slug to clipboard
 copyBtn.addEventListener("click", async () => {
     if (!currentSlug) return;
     try {
-        if (navigator.clipboard && window.isSecureContext) {
-            await navigator.clipboard.writeText(currentSlug);
-        } else {
-            const ta = document.createElement("textarea");
-            ta.value = currentSlug;
-            ta.style.position = "fixed";
-            ta.style.opacity = "0";
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand("copy");
-            document.body.removeChild(ta);
-        }
+        await copyToClipboard(currentSlug);
         copiedEl.classList.remove("hidden");
         setTimeout(() => copiedEl.classList.add("hidden"), 2000);
     } catch (err) {
@@ -158,5 +436,11 @@ copyBtn.addEventListener("click", async () => {
         errorEl.classList.remove("hidden");
     }
 });
+
+// Initialize stats and icons on load
+updateStats();
+if (window.lucide) {
+    window.lucide.createIcons();
+}
 </script>
 {% endblock %}
