@@ -98,8 +98,8 @@ class BaseMongoRepository:
         db: Optional[Any] = None,
     ) -> bool:
         """Populate collection with default items if empty, and sync memory cache."""
-        # Always keep fallback cache up to date
-        if not self._memory_cache:
+        # Always keep fallback cache up to date if fallback is enabled
+        if self.enable_fallback and not self._memory_cache:
             self._memory_cache = [dict(item) for item in default_items]
 
         col = self.get_collection(db)
@@ -160,7 +160,10 @@ class BaseMongoRepository:
             except Exception as exc:
                 logger.warning(f"MongoDB find_all on '{self.collection_name}' failed: {exc}")
 
-        # Fallback to in-memory cache
+        # Fallback to in-memory cache if enabled
+        if not self.enable_fallback:
+            return [], False
+
         items = list(self._memory_cache)
         if sort_field:
             items.sort(
@@ -210,7 +213,11 @@ class BaseMongoRepository:
             except Exception as exc:
                 logger.warning(f"MongoDB find_paginated on '{self.collection_name}' failed: {exc}")
 
-        # Fallback to in-memory cache
+        # Fallback to in-memory cache if enabled
+        if not self.enable_fallback:
+            meta = PaginationMeta.create(page=page, page_size=page_size, total_items=0)
+            return [], meta, False
+
         filtered = list(self._memory_cache)
         if sort_field:
             filtered.sort(
@@ -244,7 +251,10 @@ class BaseMongoRepository:
             except Exception as exc:
                 logger.warning(f"MongoDB find_by_id on '{self.collection_name}' failed: {exc}")
 
-        # Fallback
+        # Fallback if enabled
+        if not self.enable_fallback:
+            return None
+
         for item in self._memory_cache:
             if str(item.get(self.id_field)) == str(id_val):
                 return dict(item)
@@ -268,7 +278,10 @@ class BaseMongoRepository:
             except Exception as exc:
                 logger.warning(f"MongoDB find_one on '{self.collection_name}' failed: {exc}")
 
-        # Fallback to in-memory cache
+        # Fallback to in-memory cache if enabled
+        if not self.enable_fallback:
+            return None
+
         for item in self._memory_cache:
             match = True
             for k, v in query.items():

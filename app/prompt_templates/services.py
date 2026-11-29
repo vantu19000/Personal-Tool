@@ -262,10 +262,12 @@ class PromptTemplateRepository(BaseMongoRepository):
     """Repository handling CRUD operations for Prompt Templates in MongoDB."""
 
     def __init__(self) -> None:
-        super().__init__(collection_name=PROMPT_TEMPLATE_COLLECTION, id_field="id")
+        super().__init__(collection_name=PROMPT_TEMPLATE_COLLECTION, id_field="id", enable_fallback=False)
 
     async def ensure_seeded(self, db: Optional[Any] = None) -> None:
         """Seed initial templates if collection is empty."""
+        if not await self.is_connected(db=db):
+            return
         try:
             await self.seed_if_empty(
                 default_items=INITIAL_TEMPLATES,
@@ -281,7 +283,13 @@ class PromptTemplateRepository(BaseMongoRepository):
         category: Optional[str] = None,
         db: Optional[Any] = None,
     ) -> List[Dict[str, Any]]:
-        """Retrieve list of prompt templates with optional search and category filters."""
+        """Retrieve list of prompt templates with optional search and category filters.
+        
+        Returns empty list when MongoDB is not connected (no fallback / fake data).
+        """
+        if not await self.is_connected(db=db):
+            return []
+
         await self.ensure_seeded(db=db)
 
         query: Dict[str, Any] = {}
@@ -309,11 +317,15 @@ class PromptTemplateRepository(BaseMongoRepository):
 
     async def get_template_by_id(self, template_id: int, db: Optional[Any] = None) -> Optional[Dict[str, Any]]:
         """Get a specific template by its ID."""
+        if not await self.is_connected(db=db):
+            return None
         await self.ensure_seeded(db=db)
         return await self.find_by_id(template_id, db=db)
 
     async def get_default_template(self, db: Optional[Any] = None) -> Optional[Dict[str, Any]]:
         """Find the designated default template."""
+        if not await self.is_connected(db=db):
+            return None
         await self.ensure_seeded(db=db)
         found = await self.find_one({"is_default": True}, db=db)
         if not found:
@@ -324,6 +336,8 @@ class PromptTemplateRepository(BaseMongoRepository):
 
     async def create_template(self, data: Dict[str, Any], db: Optional[Any] = None) -> Dict[str, Any]:
         """Create a new prompt template. If is_default is True, reset other defaults."""
+        if not await self.is_connected(db=db):
+            raise ConnectionError("Không thể kết nối đến MongoDB để tạo template mới.")
         await self.ensure_seeded(db=db)
 
         if data.get("is_default"):
@@ -344,6 +358,8 @@ class PromptTemplateRepository(BaseMongoRepository):
         db: Optional[Any] = None,
     ) -> Optional[Dict[str, Any]]:
         """Update an existing prompt template."""
+        if not await self.is_connected(db=db):
+            raise ConnectionError("Không thể kết nối đến MongoDB để cập nhật template.")
         await self.ensure_seeded(db=db)
 
         if data.get("is_default"):
@@ -354,11 +370,15 @@ class PromptTemplateRepository(BaseMongoRepository):
 
     async def delete_template(self, template_id: int, db: Optional[Any] = None) -> bool:
         """Delete a prompt template by ID."""
+        if not await self.is_connected(db=db):
+            raise ConnectionError("Không thể kết nối đến MongoDB để xóa template.")
         await self.ensure_seeded(db=db)
         return await self.delete(template_id, db=db)
 
     async def set_default_template(self, template_id: int, db: Optional[Any] = None) -> Optional[Dict[str, Any]]:
         """Set a given template as the default and unset all others."""
+        if not await self.is_connected(db=db):
+            raise ConnectionError("Không thể kết nối đến MongoDB để đặt template mặc định.")
         await self.ensure_seeded(db=db)
         await self._clear_other_defaults(exclude_id=template_id, db=db)
         return await self.update(template_id, {"is_default": True}, db=db)
@@ -382,6 +402,8 @@ class PromptTemplateRepository(BaseMongoRepository):
 
     async def reset_defaults(self, db: Optional[Any] = None) -> List[Dict[str, Any]]:
         """Reset collection to initial built-in templates."""
+        if not await self.is_connected(db=db):
+            raise ConnectionError("Không thể kết nối đến MongoDB để khôi phục mẫu mặc định.")
         col = self.get_collection(db)
         if col is not None:
             try:

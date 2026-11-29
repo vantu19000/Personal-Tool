@@ -13,6 +13,14 @@ from app.prompt_templates.services import prompt_template_repo
 router = APIRouter()
 
 
+async def _ensure_db_connected(db=None) -> None:
+    if not await prompt_template_repo.is_connected(db=db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối đến cơ sở dữ liệu MongoDB. Vui lòng kiểm tra lại dịch vụ MongoDB.",
+        )
+
+
 @router.get("/tools/prompt-templates", response_class=HTMLResponse, name="prompt-templates-screen")
 @router.get("/prompt-templates", response_class=HTMLResponse, name="prompt-templates-screen-direct")
 async def prompt_templates_screen(
@@ -21,14 +29,21 @@ async def prompt_templates_screen(
     category: Optional[str] = None,
     db=Depends(get_mongo_database),
 ):
-    """Render Prompt Template Management screen."""
-    all_items = await prompt_template_repo.get_all_templates(search=search, category=category, db=db)
+    """Render Prompt Template Management screen.
     
-    # Calculate categories & stats
-    categories = sorted(list({t.get("category", "Chân dung") for t in all_items if t.get("category")}))
-    total_count = len(all_items)
-    default_tpl = next((t for t in all_items if t.get("is_default")), None)
+    If MongoDB is not reachable, do not fabricate fake data; leave templates empty.
+    """
     db_connected = await prompt_template_repo.is_connected(db=db)
+    if not db_connected:
+        all_items = []
+        categories = []
+        total_count = 0
+        default_tpl = None
+    else:
+        all_items = await prompt_template_repo.get_all_templates(search=search, category=category, db=db)
+        categories = sorted(list({t.get("category", "Chân dung") for t in all_items if t.get("category")}))
+        total_count = len(all_items)
+        default_tpl = next((t for t in all_items if t.get("is_default")), None)
 
     return templates.TemplateResponse(
         request,
@@ -53,8 +68,12 @@ async def api_list_prompt_templates(
     db=Depends(get_mongo_database),
 ):
     """API endpoint to list all prompt templates as JSON for dropdowns and external consumers."""
+    db_connected = await prompt_template_repo.is_connected(db=db)
+    if not db_connected:
+        return JSONResponse({"status": "ok", "total": 0, "data": [], "db_connected": False})
+
     items = await prompt_template_repo.get_all_templates(search=search, category=category, db=db)
-    return JSONResponse({"status": "ok", "total": len(items), "data": items})
+    return JSONResponse({"status": "ok", "total": len(items), "data": items, "db_connected": True})
 
 
 @router.get("/api/prompt-templates/{template_id}", name="api-get-prompt-template")
@@ -83,6 +102,7 @@ async def api_create_prompt_template(
     db=Depends(get_mongo_database),
 ):
     """Create a new prompt template, accepting Form data or JSON body."""
+    await _ensure_db_connected(db=db)
     data: dict = {}
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
@@ -129,6 +149,7 @@ async def api_update_prompt_template(
     db=Depends(get_mongo_database),
 ):
     """Update an existing prompt template."""
+    await _ensure_db_connected(db=db)
     existing = await prompt_template_repo.get_template_by_id(template_id, db=db)
     if not existing:
         raise HTTPException(status_code=404, detail="Không tìm thấy template để cập nhật.")
@@ -175,6 +196,7 @@ async def api_delete_prompt_template(
     db=Depends(get_mongo_database),
 ):
     """Delete a prompt template by ID."""
+    await _ensure_db_connected(db=db)
     existing = await prompt_template_repo.get_template_by_id(template_id, db=db)
     if not existing:
         raise HTTPException(status_code=404, detail="Không tìm thấy template để xóa.")
@@ -191,6 +213,7 @@ async def api_set_default_prompt_template(
     db=Depends(get_mongo_database),
 ):
     """Set a template as the system default."""
+    await _ensure_db_connected(db=db)
     updated = await prompt_template_repo.set_default_template(template_id, db=db)
     if not updated:
         raise HTTPException(status_code=404, detail="Không tìm thấy template.")
@@ -204,6 +227,7 @@ async def api_reset_default_prompt_templates(
     db=Depends(get_mongo_database),
 ):
     """Reset all prompt templates back to system factory defaults."""
+    await _ensure_db_connected(db=db)
     reset_list = await prompt_template_repo.reset_defaults(db=db)
     return JSONResponse(
         {"status": "ok", "message": "Đã khôi phục thành công các template mẫu chuẩn ban đầu.", "total": len(reset_list)}
