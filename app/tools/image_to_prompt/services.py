@@ -248,18 +248,55 @@ async def list_ollama_models(
 
 
 def scan_image_files(folder: str | Path, recursive: bool = False) -> list[Path]:
-    """Scan and return all image files in the target folder."""
+    """Scan and return all image files in the target folder.
+    
+    Excludes generated result images (<slug> or -result) and recognizes both:
+    1. Images located directly in the folder
+    2. Original images inside dedicated subfolders (e.g. image-1/image-1.jpg)
+    """
     root = Path(folder).expanduser().resolve()
     if not root.is_dir():
         raise ImageToPromptError(f"Thư mục không tồn tại: {root}")
 
-    pattern = "**/*" if recursive else "*"
-    files: list[Path] = []
-    for p in root.glob(pattern):
-        if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS:
-            files.append(p)
+    def is_generated_image(p: Path) -> bool:
+        stem = p.stem.lower()
+        if stem.endswith("-result"):
+            return True
+        parent = p.parent
+        if parent != root:
+            if p.stem != parent.name:
+                for sibling in parent.iterdir():
+                    if sibling.is_file() and sibling != p and sibling.suffix.lower() in SUPPORTED_EXTENSIONS:
+                        if sibling.stem == parent.name or sibling.name.startswith("image-"):
+                            return True
+        return False
 
-    return sorted(files, key=lambda x: str(x).lower())
+    files: list[Path] = []
+    if recursive:
+        for p in root.glob("**/*"):
+            if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS:
+                if not is_generated_image(p):
+                    files.append(p)
+    else:
+        for p in root.glob("*"):
+            if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS:
+                if not p.stem.endswith("-result"):
+                    files.append(p)
+            elif p.is_dir():
+                sub_imgs = []
+                for sub_p in p.glob("*"):
+                    if sub_p.is_file() and sub_p.suffix.lower() in SUPPORTED_EXTENSIONS and not is_generated_image(sub_p):
+                        sub_imgs.append(sub_p)
+                matching = [img for img in sub_imgs if img.stem == p.name or img.name.startswith("image-")]
+                if matching:
+                    files.append(matching[0])
+                elif sub_imgs:
+                    files.append(sub_imgs[0])
+
+    def natural_sort_key(p: Path):
+        return [int(text) if text.isdigit() else text.lower() for text in re.split(r"(\d+)", p.name)]
+
+    return sorted(files, key=natural_sort_key)
 
 
 def rename_images_to_standard_format(folder: str | Path, recursive: bool = False) -> list[dict[str, str]]:
@@ -312,16 +349,18 @@ def rename_images_to_standard_format(folder: str | Path, recursive: bool = False
 
     # Pass 1: rename all images and corresponding existing .txt to temporary names
     for item in plan:
-        item["orig_img"].rename(item["temp_img"])
-        if item["orig_txt"] and item["temp_txt"] and item["orig_txt"].exists():
-            item["orig_txt"].rename(item["temp_txt"])
+        if item["orig_img"] != item["target_img"]:
+            item["orig_img"].rename(item["temp_img"])
+            if item["orig_txt"] and item["temp_txt"] and item["orig_txt"].exists():
+                item["orig_txt"].rename(item["temp_txt"])
 
     # Pass 2: rename from temporary names to final image-{idx}.ext
     records = []
     for item in plan:
-        item["temp_img"].rename(item["target_img"])
-        if item["temp_txt"] and item["temp_txt"].exists():
-            item["temp_txt"].rename(item["target_txt"])
+        if item["orig_img"] != item["target_img"]:
+            item["temp_img"].rename(item["target_img"])
+            if item["temp_txt"] and item["temp_txt"].exists():
+                item["temp_txt"].rename(item["target_txt"])
         records.append({
             "old_name": item["orig_img"].name,
             "new_name": item["target_img"].name,
@@ -558,6 +597,39 @@ def clean_multiline_slug(text: str) -> str:
         if s:
             cleaned_lines.append(f"{idx}. {s}")
     return "\n".join(cleaned_lines).strip()
+
+
+def extract_first_title_slug(title_text: str, slug_text: str = "") -> str:
+    """Extract clean URL slug of title #1 (without numeric prefix)."""
+    # 1. Try from slug_text
+    if slug_text and slug_text.strip():
+        lines = [ln.strip() for ln in slug_text.strip().split("\n") if ln.strip()]
+        for ln in lines:
+            clean_s = re.sub(r"^\s*\d+[\.\)\-:,]\s*", "", ln).strip()
+            if re.match(r"^(?:URL\s*Slugs?|Slugs?|Đường\s*dẫn\s*slug)\s*[:：\-]*(?:\*\*)?$", clean_s, re.IGNORECASE):
+                continue
+            if clean_s:
+                slug_val = slugify_text(clean_s)
+                if slug_val:
+                    return slug_val[:100].rstrip("-")
+
+    # 2. Try from title_text
+    if title_text and title_text.strip():
+        lines = [ln.strip() for ln in title_text.strip().split("\n") if ln.strip()]
+        for ln in lines:
+            clean_t = re.sub(r"^\s*\d+[\.\)\-:,]\s*", "", ln).strip()
+            if re.match(
+                r"^(?:#{1,6}\s*)?(?:\*\*)?(?:(?:PHẦN|PART)\s*\d*[:：\-\.]*)?\s*(?:\d+\s+)?(?:Image\s*Title|Titles?|Title|Tiêu\s*đề(?:\s*bài\s*viết)?(?:\s*chuẩn\s*seo)?(?:\s*ảnh)?|Tên\s*(?:ảnh|hình\s*ảnh)?|Name|Sugestões\s*de\s*Títulos)(?:\s*\([^)]*\))?(?:\*\*)?\s*[:：\-]*(?:\*\*)?\s*$",
+                clean_t,
+                re.IGNORECASE,
+            ):
+                continue
+            if clean_t:
+                slug_val = slugify_text(clean_t)
+                if slug_val:
+                    return slug_val[:100].rstrip("-")
+
+    return ""
 
 
 def parse_title_and_prompt(text: str) -> dict[str, str]:
@@ -1113,11 +1185,35 @@ async def generate_image_openai(
 
 def save_result_image(
     image_bytes: bytes,
-    original_path: Path,
+    original_or_target_path: Path,
+    slug_name: str = "",
+    extension: str = "",
 ) -> Path:
-    """Save the generated result image as <stem>-result.<ext> alongside original_path."""
-    ext = original_path.suffix.lower() if original_path.suffix else ".png"
-    target_path = original_path.parent / f"{original_path.stem}-result{ext}"
+    """Save the generated result image.
+    
+    If original_or_target_path is a directory:
+        Saves as <original_or_target_path>/<slug_name><extension>.
+    If original_or_target_path is a file path:
+        Saves alongside the file with slug_name or stem-result.
+    """
+    if original_or_target_path.is_dir():
+        target_dir = original_or_target_path
+        ext = extension if extension else ".jpg"
+        if not ext.startswith("."):
+            ext = f".{ext}"
+        ext = ext.lower()
+        file_stem = slug_name if slug_name else "result"
+        target_path = target_dir / f"{file_stem}{ext}"
+    else:
+        target_dir = original_or_target_path.parent
+        ext = extension if extension else (original_or_target_path.suffix.lower() if original_or_target_path.suffix else ".png")
+        if not ext.startswith("."):
+            ext = f".{ext}"
+        ext = ext.lower()
+        file_stem = slug_name if slug_name else f"{original_or_target_path.stem}-result"
+        target_path = target_dir / f"{file_stem}{ext}"
+
+    target_dir.mkdir(parents=True, exist_ok=True)
     try:
         with Image.open(io.BytesIO(image_bytes)) as im:
             if ext in (".jpg", ".jpeg"):
@@ -1129,7 +1225,7 @@ def save_result_image(
             elif ext == ".png":
                 im.save(target_path, format="PNG")
             else:
-                target_path = original_path.parent / f"{original_path.stem}-result.png"
+                target_path = target_dir / f"{file_stem}.png"
                 target_path.write_bytes(image_bytes)
     except Exception:
         target_path.write_bytes(image_bytes)
@@ -1153,8 +1249,39 @@ async def process_image_file(
     image_path: Path,
     config: PromptConfig,
 ) -> dict[str, Any]:
-    """Process a single image file, write .txt alongside it, and return status."""
-    txt_path = image_path.with_suffix(".txt")
+    """Process a single image file, organized in a dedicated subfolder (e.g. image-1/):
+    - Original image is kept as image-1 (moved into image-1/image-1.ext if not already there)
+    - Prompt is saved to image-1/image-1.txt
+    - Generated API image is saved as image-1/<slug-of-title-1>.ext
+    """
+    import shutil
+
+    # Determine dedicated subfolder (e.g. image-1 for image-1.jpg)
+    if image_path.parent.name == image_path.stem:
+        item_dir = image_path.parent
+    else:
+        item_dir = image_path.parent / image_path.stem
+    item_dir.mkdir(parents=True, exist_ok=True)
+
+    # Move original image into subfolder if not already there
+    target_img_path = item_dir / image_path.name
+    if image_path.resolve() != target_img_path.resolve():
+        try:
+            if not target_img_path.exists():
+                shutil.move(str(image_path), str(target_img_path))
+            image_path = target_img_path
+        except Exception:
+            pass
+
+    # Expected .txt path inside item_dir
+    txt_path = item_dir / f"{image_path.stem}.txt"
+    # If old .txt existed outside in parent folder, migrate it into item_dir
+    old_outside_txt = item_dir.parent / f"{image_path.stem}.txt"
+    if not txt_path.exists() and old_outside_txt.exists():
+        try:
+            shutil.move(str(old_outside_txt), str(txt_path))
+        except Exception:
+            pass
 
     # Read dimensions/aspect ratio for metadata
     try:
@@ -1164,10 +1291,9 @@ async def process_image_file(
         raw_bytes = b""
         w, h, ar = 0, 0, "1:1"
 
-    # Check if .txt file already exists
     result_ext = image_path.suffix.lower() if image_path.suffix else ".png"
-    expected_result_img = image_path.parent / f"{image_path.stem}-result{result_ext}"
 
+    # Branch 1: .txt already exists and overwrite is False
     if txt_path.exists() and not config.overwrite:
         try:
             existing_content = await asyncio.to_thread(txt_path.read_text, encoding="utf-8", errors="replace")
@@ -1177,14 +1303,27 @@ async def process_image_file(
         prompt_text = (parsed.get("prompt") or "").strip() or existing_content.strip()
         title_text = parsed.get("title", "")
         slug_text = parsed.get("slug", "") or generate_slugs_from_title_text(title_text)
+        slug_1 = extract_first_title_slug(title_text, slug_text)
+        slug_filename = slug_1 if slug_1 else f"{image_path.stem}-result"
 
-        # If generate_image is requested and the result image does not exist yet, generate it
-        result_img_path_str = str(expected_result_img) if expected_result_img.exists() else None
+        # Check if result image already exists in item_dir
+        expected_result_img = item_dir / f"{slug_filename}{result_ext}"
+        result_img_path_str = None
+        if expected_result_img.exists():
+            result_img_path_str = str(expected_result_img)
+        elif (item_dir / f"{image_path.stem}-result{result_ext}").exists():
+            result_img_path_str = str(item_dir / f"{image_path.stem}-result{result_ext}")
+        else:
+            for p in item_dir.iterdir():
+                if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS and p.name != image_path.name:
+                    result_img_path_str = str(p)
+                    break
+
         img_err = None
         newly_generated_img = False
         ref_used_name = None
 
-        if config.generate_image and not expected_result_img.exists() and prompt_text:
+        if config.generate_image and not result_img_path_str and prompt_text:
             try:
                 ref_bytes = None
                 if config.reference_folder and config.reference_folder.strip():
@@ -1206,7 +1345,9 @@ async def process_image_file(
                     reference_image_bytes=ref_bytes,
                     reference_image_filename=ref_used_name or "reference.jpg",
                 )
-                saved_path = await asyncio.to_thread(save_result_image, gen_bytes, image_path)
+                saved_path = await asyncio.to_thread(
+                    save_result_image, gen_bytes, item_dir, slug_filename, result_ext
+                )
                 result_img_path_str = str(saved_path)
                 newly_generated_img = True
             except Exception as e:
@@ -1231,6 +1372,7 @@ async def process_image_file(
             "reason": "Đã tạo ảnh kết quả từ prompt có sẵn" if newly_generated_img else "File .txt đã tồn tại (đã bỏ qua vì không chọn ghi đè)",
         }
 
+    # Branch 2: Generate prompt with Ollama, save .txt, and optionally generate image
     try:
         res = await generate_prompt_for_image_bytes(raw_bytes, config) if raw_bytes else await generate_prompt_for_file(image_path, config)
         if isinstance(res, str):
@@ -1241,8 +1383,9 @@ async def process_image_file(
         ar_res = res.get("aspect_ratio", ar)
         w_res = res.get("width", w)
         h_res = res.get("height", h)
+        slug_1 = extract_first_title_slug(title, slug_text)
+        slug_filename = slug_1 if slug_1 else f"{image_path.stem}-result"
 
-        # Toàn bộ kết quả từ AI thì nhét nó vào file txt, không cần custom gì hết
         raw_ai_output = (res.get("raw_output") or "").strip() if isinstance(res, dict) else ""
         if raw_ai_output:
             file_content = raw_ai_output + "\n"
@@ -1277,7 +1420,9 @@ async def process_image_file(
                     reference_image_bytes=ref_bytes,
                     reference_image_filename=ref_used_name or "reference.jpg",
                 )
-                saved_path = await asyncio.to_thread(save_result_image, gen_bytes, image_path)
+                saved_path = await asyncio.to_thread(
+                    save_result_image, gen_bytes, item_dir, slug_filename, result_ext
+                )
                 result_img_path_str = str(saved_path)
             except Exception as e:
                 img_err = str(e)

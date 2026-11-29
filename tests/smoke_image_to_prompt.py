@@ -96,7 +96,9 @@ try:
         assert len(lines) >= 3
 
         # Kiểm tra file txt của image2 đã được tạo có cả Title và Prompt
-        txt2 = temp_dir / "image2.txt"
+        txt2 = temp_dir / "image2" / "image2.txt"
+        if not txt2.exists():
+            txt2 = temp_dir / "image2.txt"
         assert txt2.exists()
         txt2_content = txt2.read_text(encoding="utf-8")
         assert "Title: Majestic Mountain at Sunset" in txt2_content
@@ -104,7 +106,10 @@ try:
         assert "majestic mountain" in txt2_content
 
         # image1 không bị ghi đè vì overwrite=False
-        assert txt1.read_text(encoding="utf-8") == "existing prompt 1"
+        txt1_check = temp_dir / "image1" / "image1.txt"
+        if not txt1_check.exists():
+            txt1_check = temp_dir / "image1.txt"
+        assert txt1_check.read_text(encoding="utf-8") == "existing prompt 1"
         print("   -> OK! image2.txt đã được lưu đầy đủ Title + Prompt và image1.txt được giữ nguyên (không ghi đè).")
 
     print("6. Kiểm tra xử lý đơn lẻ 1 ảnh (/single)...")
@@ -357,9 +362,10 @@ try:
         )
         res_img_proc = asyncio.run(process_image_file(test_img_path, cfg_with_img))
         assert res_img_proc["status"] == "ok"
-        assert res_img_proc["result_image"] == "image-1-result.jpg"
-        assert (test_img_path.parent / "image-1-result.jpg").exists()
-    print("   -> OK! process_image_file với generate_image=True gọi đúng generate_image_openai và lưu image-1-result.")
+        expected_slug_img = "retrato-de-uma-mulher-elegante.jpg"
+        assert res_img_proc["result_image"] == expected_slug_img
+        assert (temp_dir / "image-1" / expected_slug_img).exists() or (test_img_path.parent / expected_slug_img).exists()
+    print("   -> OK! process_image_file với generate_image=True gọi đúng generate_image_openai và lưu ảnh kết quả theo slug tiêu đề 1.")
 
     print("21. Kiểm tra cấu hình chung hệ thống (/settings) có trường OpenAI API Key và Base URL...")
     r_settings = client.get("/settings")
@@ -486,7 +492,8 @@ try:
         res3 = asyncio.run(process_image_file(test_img_path3, cfg3))
         assert res3["status"] == "ok"
         assert res3["slug"] == slugs_gen
-        txt3_content = (temp_dir / "image-3.txt").read_text(encoding="utf-8")
+        txt3_path = temp_dir / "image-3" / "image-3.txt" if (temp_dir / "image-3" / "image-3.txt").exists() else temp_dir / "image-3.txt"
+        txt3_content = txt3_path.read_text(encoding="utf-8")
         assert "Title:\n" in txt3_content
         assert "Slug:\n" in txt3_content
         assert "Prompt:\n" in txt3_content
@@ -593,6 +600,77 @@ try:
 
     assert p_user["style"].startswith("Phong cách ảnh cưới ngoài trời")
     print("   -> OK! Bóc tách chính xác tuyệt đối PHẦN 1 (Prompt), PHẦN 2 (Style/Tóm tắt phong cách), PHẦN 3 (5 Tiêu đề SEO & Slugs).")
+
+    print("27. Kiểm tra cấu trúc thư mục con 'image-1', giữ nguyên ảnh gốc, lưu txt và ảnh kết quả bằng slug tiêu đề 1...")
+    from app.tools.image_to_prompt import services
+    test_subfolder_dir = Path(tempfile.mkdtemp(prefix="test_subfolder_structure_"))
+    try:
+        sample_img1 = test_subfolder_dir / "image-1.jpg"
+        sample_img1.write_bytes(buf_res.getvalue())
+
+        with patch(
+            "app.tools.image_to_prompt.services.generate_prompt_for_image_bytes",
+            new_callable=AsyncMock,
+        ) as mock_p_sub, patch(
+            "app.tools.image_to_prompt.services.generate_image_openai",
+            new_callable=AsyncMock,
+        ) as mock_img_sub:
+            mock_p_sub.return_value = {
+                "title": (
+                    "Cầm Tay Nhau Nhìn Nhau Khi Bước Đi Trước Xe Hơi Cổ Mui Trần\n"
+                    "Ảnh Cưới Trong Vườn Xanh Với Bức Tường Cây Lá Dày Đặc\n"
+                    "Ánh Sáng Ban Ngày Mềm Dịu Trên Bộ Trang Phục Trắng Ngà\n"
+                    "Khoảnh Khắc Lãng Mạn Khi Hai Người Quay Lại Nhìn Nhau\n"
+                    "Váy Cưới Dáng Ôm Xẻ Tà Và Bó Hoa Trắng Bên Bãi Cỏ"
+                ),
+                "slug": (
+                    "1. cam-tay-nhau-nhin-nhau-khi-buoc-di-truoc-xe-hoi-co-mui-tran\n"
+                    "2. anh-cuoi-trong-vuon-xanh-voi-buc-tuong-cay-la-day-dac\n"
+                    "3. anh-sang-ban-ngay-mem-diu-tren-bo-trang-phuc-trang-nga\n"
+                    "4. khoanh-khac-lang-man-khi-hai-nguoi-quay-lai-nhin-nhau\n"
+                    "5. vay-cuoi-dang-om-xe-ta-va-bo-hoa-trang-ben-bai-co"
+                ),
+                "prompt": "Bức ảnh cưới toàn thân chụp ở ngoài trời...",
+            }
+            mock_img_sub.return_value = buf_res.getvalue()
+
+            cfg_sub = PromptConfig(
+                generate_image=True,
+                image_model="gpt-image-2.5-flare",
+                openai_api_key="sk-test-sub",
+                overwrite=True,
+            )
+            res_sub = asyncio.run(process_image_file(sample_img1, cfg_sub))
+            assert res_sub["status"] == "ok"
+            expected_slug = "cam-tay-nhau-nhin-nhau-khi-buoc-di-truoc-xe-hoi-co-mui-tran.jpg"
+            assert res_sub["result_image"] == expected_slug
+
+            # 1. Thư mục con "image-1" đã được tạo
+            item_folder = test_subfolder_dir / "image-1"
+            assert item_folder.is_dir(), "Thư mục con image-1 phải tồn tại"
+
+            # 2. Ảnh gốc giữ nguyên tên "image-1.jpg" trong thư mục con
+            orig_in_sub = item_folder / "image-1.jpg"
+            assert orig_in_sub.exists(), "Ảnh gốc image-1.jpg phải tồn tại bên trong thư mục con image-1/"
+
+            # 3. File prompt được lưu tại image-1/image-1.txt
+            txt_in_sub = item_folder / "image-1.txt"
+            assert txt_in_sub.exists(), "File prompt image-1.txt phải tồn tại trong image-1/"
+            txt_content = txt_in_sub.read_text(encoding="utf-8")
+            assert "Cầm Tay Nhau Nhìn Nhau" in txt_content
+            assert "Bức ảnh cưới toàn thân" in txt_content
+
+            # 4. Ảnh tạo từ API được đặt tên theo slug của title số 1
+            api_img_in_sub = item_folder / expected_slug
+            assert api_img_in_sub.exists(), f"Ảnh API phải lưu với tên {expected_slug} trong image-1/"
+
+            # 5. Kiểm tra scan_image_files không bị quét trùng ảnh kết quả API
+            scanned_files = services.scan_image_files(test_subfolder_dir)
+            assert len(scanned_files) == 1
+            assert scanned_files[0].resolve() == orig_in_sub.resolve()
+            print(f"   -> OK! Thư mục {item_folder.name}/ được tạo thành công, giữ nguyên {orig_in_sub.name}, prompt {txt_in_sub.name}, và ảnh API đặt tên slug {expected_slug}!")
+    finally:
+        shutil.rmtree(test_subfolder_dir, ignore_errors=True)
 
 finally:
     shutil.rmtree(temp_dir, ignore_errors=True)
