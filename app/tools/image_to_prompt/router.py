@@ -296,6 +296,7 @@ async def image_to_prompt_single(
             "title": prompt_title,
             "slug": slug_text,
             "prompt": prompt_text,
+            "style": result.get("style", ""),
             "raw_output": result.get("raw_output", ""),
             "aspect_ratio": result.get("aspect_ratio", "4:5"),
             "width": result.get("width", 0),

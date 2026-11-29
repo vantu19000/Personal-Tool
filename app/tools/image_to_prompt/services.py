@@ -389,9 +389,9 @@ def clean_extracted_title(title: str) -> str:
         t,
         flags=re.IGNORECASE,
     ).strip()
-    # Strip residual label prefix: "Title:", "Tiêu đề:", "**Title:**"
+    # Strip residual label prefix: "Title:", "Tiêu đề:", "**Title:**", "PHẦN 3: 5 TIÊU ĐỀ BÀI VIẾT CHUẨN SEO"
     t = re.sub(
-        r"^(?:#{1,6}\s*)?(?:\*\*)?(?:Image\s*Title|Title|Tiêu\s*đề(?:\s*ảnh)?|Tên\s*(?:ảnh|hình\s*ảnh)?|Name)(?:\s*\([^)]*\))?(?:\*\*)?\s*[:：\-]*(?:\*\*)?\s*",
+        r"^(?:#{1,6}\s*)?(?:\*\*)?(?:(?:PHẦN|PART)\s*\d*[:：\-\.]*)?\s*(?:\d+\s+)?(?:Image\s*Title|Titles?|Title|Tiêu\s*đề(?:\s*bài\s*viết)?(?:\s*chuẩn\s*seo)?(?:\s*ảnh)?|Tên\s*(?:ảnh|hình\s*ảnh)?|Name)(?:\s*\([^)]*\))?(?:\*\*)?\s*[:：\-]*(?:\*\*)?\s*",
         "",
         t,
         flags=re.IGNORECASE,
@@ -438,7 +438,8 @@ def clean_extracted_prompt_body(prompt: str) -> str:
         p = fence_match.group(1).strip()
     # Strip standalone parenthetical language header at the start if any (e.g. "(bằng tiếng Việt):**\n")
     p = re.sub(
-        r"^(?:#{1,6}\s*)?(?:\*\*)?(?:MAIN\s*PROMPT|Image\s*Prompt|Prompt|Gợi\s*ý\s*prompt|Mô\s*tả\s*prompt|Nội\s*dung\s*prompt)?"
+        r"^(?:#{1,6}\s*)?(?:\*\*)?(?:(?:PHẦN|PART)\s*\d*\s*[:：\-\.]*\s*)?"
+        r"(?:MAIN\s*PROMPT|Image\s*Prompt|Prompt|Gợi\s*ý\s*prompt|Mô\s*tả\s*prompt|Nội\s*dung\s*prompt)?"
         r"\s*\([^)]*(?:tiếng|vietnamese|english|language|ngôn ngữ|prompt)[^)]*\)"
         r"(?:\*\*)?"
         r"\s*[:：\-]*(?:\*\*)?\s*",
@@ -446,8 +447,13 @@ def clean_extracted_prompt_body(prompt: str) -> str:
         p,
         flags=re.IGNORECASE,
     ).strip()
-    # Strip redundant repeated 'Prompt:' label at start if present
-    p = re.sub(r"^(?:\*\*)?Prompt\s*[:：\-]*(?:\*\*)?\s*", "", p, flags=re.IGNORECASE).strip()
+    # Strip redundant repeated 'Prompt:' or 'PHẦN 1: PROMPT' label at start if present
+    p = re.sub(
+        r"^(?:#{1,6}\s*)?(?:\*\*)?(?:(?:PHẦN|PART)\s*\d*\s*[:：\-\.]*\s*)?(?:MAIN\s*PROMPT|Image\s*Prompt|Prompt|Nội\s*dung\s*prompt)\s*[:：\-]*(?:\*\*)?\s*",
+        "",
+        p,
+        flags=re.IGNORECASE,
+    ).strip()
     return p
 
 
@@ -470,9 +476,13 @@ def clean_multiline_title(text: str) -> str:
             l = l[2:-2].strip()
         # Remove markdown heading hashes if present
         l = re.sub(r"^#{1,6}\s*", "", l).strip()
-        # Strip redundant labels if present on standalone line
+        # Strip redundant labels/headers if present on standalone line
         if re.match(
-            r"^(?:Image\s*Title|Titles|Title|Tiêu\s*đề(?:\s*ảnh)?|Tên\s*(?:ảnh|hình\s*ảnh)?|Name|Sugestões\s*de\s*Títulos)\s*[:：\-]*(?:\*\*)?\s*$",
+            r"^(?:#{1,6}\s*)?(?:\*\*)?(?:(?:PHẦN|PART)\s*\d*[:：\-\.]*)?\s*(?:\d+\s+)?(?:Image\s*Title|Titles?|Title|Tiêu\s*đề(?:\s*bài\s*viết)?(?:\s*chuẩn\s*seo)?(?:\s*ảnh)?|Tên\s*(?:ảnh|hình\s*ảnh)?|Name|Sugestões\s*de\s*Títulos)(?:\s*\([^)]*\))?(?:\*\*)?\s*[:：\-]*(?:\*\*)?\s*$",
+            l,
+            re.IGNORECASE,
+        ) or re.match(
+            r"^(?:#{1,6}\s*)?(?:\*\*)?(?:PHẦN|PART)\s*\d+\s*[:：\-\.][^\n]*(?:\*\*)?$",
             l,
             re.IGNORECASE,
         ):
@@ -582,20 +592,25 @@ def parse_title_and_prompt(text: str) -> dict[str, str]:
                         "title": cleaned_title,
                         "slug": cleaned_slug,
                         "prompt": clean_extracted_prompt_body(prompt),
+                        "style": str(data.get("style") or data.get("phong_cach") or "").strip(),
                     }
         except Exception:
             pass
 
-    # 2. Section matching: Look for Title, Slug, and Prompt sections
+    # 2. Section matching: Look for Title, Slug, Style/Summary, and Prompt sections
     title_header_regex = re.compile(
         r"(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?"
-        r"(?:Image\s*Title|Titles|Title|Tiêu\s*đề(?:\s*ảnh)?|Tên\s*(?:ảnh|hình\s*ảnh)?|Name|Sugestões\s*de\s*Títulos)"
+        r"(?:(?:PHẦN|PART)\s*\d*\s*[:：\-\.]*\s*)?"
+        r"(?:(?:\d+\s+)?(?:Image\s*Titles?|TIÊU\s*ĐỀ\s*BÀI\s*VIẾT(?:\s*CHUẨN\s*SEO)?|TIÊU\s*ĐỀ(?:\s*ẢNH)?|TÊN\s*(?:ẢNH|HÌNH\s*ẢNH)?|TITLES?|SEO\s*TITLES?)|"
+        r"GỢI\s*Ý\s*(?:\d+\s+)?(?:CÁI\s*TÊN|TIÊU\s*ĐỀ)|"
+        r"SUGESTÕES\s*DE\s*TÍTULOS|NAME)"
         r"(?:\s*\([^)]*\))?"
         r"(?:\*\*)?\s*[:：\-]*(?:\*\*)?\s*",
         re.IGNORECASE,
     )
     slug_header_regex = re.compile(
         r"(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?"
+        r"(?:(?:PHẦN|PART)\s*\d*\s*[:：\-\.]*\s*)?"
         r"(?:URL\s*Slugs?|Slugs?|Đường\s*dẫn\s*slug)"
         r"(?:\s*\([^)]*\))?"
         r"(?:\*\*)?\s*[:：\-]*(?:\*\*)?\s*",
@@ -603,23 +618,41 @@ def parse_title_and_prompt(text: str) -> dict[str, str]:
     )
     prompt_header_regex = re.compile(
         r"(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?"
-        r"(?:MAIN\s*PROMPT|Image\s*Prompt|Prompt|Gợi\s*ý\s*prompt|Mô\s*tả\s*prompt|Nội\s*dung\s*prompt)"
+        r"(?:(?:PHẦN|PART)\s*1\s*[:：\-\.]*\s*(?:PROMPT|NỘI\s*DUNG\s*PROMPT|GỢI\s*Ý\s*PROMPT|MÔ\s*TẢ\s*PROMPT)?|"
+        r"(?:PHẦN|PART)\s*\d+\s*[:：\-\.]*\s*(?:PROMPT|NỘI\s*DUNG\s*PROMPT|GỢI\s*Ý\s*PROMPT|MÔ\s*TẢ\s*PROMPT)|"
+        r"MAIN\s*PROMPT|Image\s*Prompt|Prompt|Gợi\s*ý\s*prompt|Mô\s*tả\s*prompt|Nội\s*dung\s*prompt)"
         r"(?:\s*\([^)]*\))?"
         r"(?:\*\*)?\s*[:：\-]*(?:\*\*)?\s*",
         re.IGNORECASE,
     )
-
-    t_match = title_header_regex.search(cleaned)
-    s_match = slug_header_regex.search(cleaned)
-    p_match = prompt_header_regex.search(cleaned)
+    style_header_regex = re.compile(
+        r"(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?"
+        r"(?:(?:PHẦN|PART)\s*2\s*[:：\-\.]*\s*(?:TÓM\s*TẮT\s*PHONG\s*CÁCH|PHONG\s*CÁCH(?:\s*ẢNH)?|STYLE(?:\s*SUMMARY)?|TỔNG\s*QUAN)?|"
+        r"(?:PHẦN|PART)\s*\d+\s*[:：\-\.]*\s*(?:TÓM\s*TẮT\s*PHONG\s*CÁCH|PHONG\s*CÁCH(?:\s*ẢNH)?|STYLE(?:\s*SUMMARY)?|TỔNG\s*QUAN)|"
+        r"Tóm\s*tắt\s*phong\s*cách|Phong\s*cách(?:\s*ảnh)?|Style\s*Summary)"
+        r"(?:\s*\([^)]*\))?"
+        r"(?:\*\*)?\s*[:：\-]*(?:\*\*)?\s*",
+        re.IGNORECASE,
+    )
+    generic_part_regex = re.compile(
+        r"(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?(?:PHẦN|PART)\s*\d+\s*[:：\-\.][^\n]*",
+        re.IGNORECASE,
+    )
 
     sections: list[tuple[int, int, str]] = []
-    if t_match:
-        sections.append((t_match.start(), t_match.end(), "title"))
-    if s_match:
-        sections.append((s_match.start(), s_match.end(), "slug"))
-    if p_match:
-        sections.append((p_match.start(), p_match.end(), "prompt"))
+    for rx, kind in [
+        (prompt_header_regex, "prompt"),
+        (style_header_regex, "style"),
+        (title_header_regex, "title"),
+        (slug_header_regex, "slug"),
+    ]:
+        m = rx.search(cleaned)
+        if m:
+            sections.append((m.start(), m.end(), kind))
+
+    for m in generic_part_regex.finditer(cleaned):
+        if not any(not (m.end() <= s[0] or m.start() >= s[1]) for s in sections):
+            sections.append((m.start(), m.end(), "other"))
 
     if sections:
         sections.sort(key=lambda x: x[0])
@@ -631,12 +664,24 @@ def parse_title_and_prompt(text: str) -> dict[str, str]:
         raw_title = extracted.get("title", "")
         raw_slug = extracted.get("slug", "")
         raw_prompt = extracted.get("prompt", "")
+        raw_style = extracted.get("style", "")
 
         title = clean_multiline_title(raw_title) if "\n" in raw_title else clean_extracted_title(raw_title)
         slug = clean_multiline_slug(raw_slug) if raw_slug else generate_slugs_from_title_text(title)
         prompt = clean_extracted_prompt_body(raw_prompt)
+        style = clean_extracted_prompt_body(raw_style)
 
-        return {"title": title, "slug": slug, "prompt": prompt}
+        if not title and prompt:
+            first_sentence = re.split(r"[.!?\n]", prompt)[0].strip()
+            title = clean_extracted_title(first_sentence[:60].strip() if len(first_sentence) > 60 else first_sentence)
+            slug = generate_slugs_from_title_text(title)
+
+        return {
+            "title": title,
+            "slug": slug,
+            "prompt": prompt,
+            "style": style,
+        }
 
     # Fallback heuristics
     lines = [line.strip() for line in cleaned.split("\n") if line.strip()]
@@ -773,6 +818,7 @@ async def generate_prompt_for_image_bytes(
             "title": t_val,
             "slug": s_val,
             "prompt": final_prompt_text,
+            "style": parsed.get("style", ""),
             "raw_output": (raw_ai_text or raw_text).strip(),
             "aspect_ratio": aspect_ratio,
             "width": w,
@@ -1178,6 +1224,7 @@ async def process_image_file(
             "title": title_text,
             "slug": slug_text,
             "prompt": prompt_text,
+            "style": parsed.get("style", ""),
             "aspect_ratio": ar,
             "width": w,
             "height": h,
@@ -1247,6 +1294,7 @@ async def process_image_file(
             "title": title,
             "slug": slug_text,
             "prompt": prompt_text,
+            "style": res.get("style", "") if isinstance(res, dict) else "",
             "raw_output": file_content.strip(),
             "aspect_ratio": ar_res,
             "width": w_res,

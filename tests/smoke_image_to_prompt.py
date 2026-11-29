@@ -553,6 +553,47 @@ try:
     assert 'whitespace-pre-wrap leading-relaxed select-all max-h-60 overflow-y-auto' in r_page_slug.text
     print("   -> OK! Prompt đã được cấu trúc rõ ràng theo từng phần xuống dòng (Subject, Pose, Expression, Clothing, Background, Lighting, Camera, Style).")
 
+    print("26. Kiểm tra parse định dạng mới PHẦN 1: PROMPT, PHẦN 2: TÓM TẮT PHONG CÁCH, PHẦN 3: 5 TIÊU ĐỀ BÀI VIẾT CHUẨN SEO...")
+    sample_user_format = (
+        "PHẦN 1: PROMPT\n\n"
+        "Bức ảnh cưới toàn thân (full-body) chụp ở ngoài trời, cặp đôi chiếm khoảng 55–60% chiều cao khung và nằm ở nửa dưới, lệch nhẹ về phía trung tâm-trái, với chiếc xe hơi cổ và hàng cây xanh chiếm phần lớn không gian phía sau và bên phải.\n\n"
+        "Cô dâu ở bên trái khung hình, đang bước đi với tư thế mid-stride, thân người hơi xoay về phía chú rể.\n\n"
+        "Cô dâu mặc váy cưới dáng ôm sát (fitted/mermaid) màu trắng ngà, chất liệu satin trơn không ren.\n\n"
+        "Phía sau hai người, đỗ ở bên phải khung hình, là một chiếc xe hơi cổ mui trần màu trắng ngà.\n\n"
+        "Negative prompt: different faces, altered facial features, extra limbs, extra fingers, distorted hands\n\n"
+        "PHẦN 2: TÓM TẮT PHONG CÁCH\n\n"
+        "Phong cách ảnh cưới ngoài trời tự nhiên, tông màu pastel sáng và dịu, nổi bật với trang phục trắng ngà của cặp đôi tương phản trên nền cây xanh đậm.\n\n"
+        "PHẦN 3: 5 TIÊU ĐỀ BÀI VIẾT CHUẨN SEO\n\n"
+        "Cầm Tay Nhau Nhìn Nhau Khi Bước Đi Trước Xe Hơi Cổ Mui Trần\n"
+        "Ảnh Cưới Trong Vườn Xanh Với Bức Tường Cây Lá Dày Đặc\n"
+        "Ánh Sáng Ban Ngày Mềm Dịu Trên Bộ Trang Phục Trắng Ngà\n"
+        "Khoảnh Khắc Lãng Mạn Khi Hai Người Quay Lại Nhìn Nhau\n"
+        "Váy Cưới Dáng Ôm Xẻ Tà Và Bó Hoa Trắng Bên Bãi Cỏ"
+    )
+    p_user = parse_title_and_prompt(sample_user_format)
+    assert p_user["prompt"].startswith("Bức ảnh cưới toàn thân")
+    assert "Negative prompt: different faces" in p_user["prompt"]
+    assert "PHẦN 2" not in p_user["prompt"]
+    assert "PHẦN 3" not in p_user["prompt"]
+    assert "TÓM TẮT PHONG CÁCH" not in p_user["prompt"]
+
+    assert "Cầm Tay Nhau Nhìn Nhau Khi Bước Đi Trước Xe Hơi Cổ Mui Trần" in p_user["title"]
+    assert "Váy Cưới Dáng Ôm Xẻ Tà Và Bó Hoa Trắng Bên Bãi Cỏ" in p_user["title"]
+    assert "PHẦN 3" not in p_user["title"]
+    assert "TIÊU ĐỀ" not in p_user["title"]
+
+    user_title_lines = [l for l in p_user["title"].split("\n") if l.strip()]
+    assert len(user_title_lines) == 5
+
+    user_slug_lines = [l for l in p_user["slug"].split("\n") if l.strip()]
+    assert len(user_slug_lines) == 5
+    assert user_slug_lines[0] == "1. cam-tay-nhau-nhin-nhau-khi-buoc-di-truoc-xe-hoi-co-mui-tran"
+    assert user_slug_lines[1] == "2. anh-cuoi-trong-vuon-xanh-voi-buc-tuong-cay-la-day-dac"
+    assert user_slug_lines[4] == "5. vay-cuoi-dang-om-xe-ta-va-bo-hoa-trang-ben-bai-co"
+
+    assert p_user["style"].startswith("Phong cách ảnh cưới ngoài trời")
+    print("   -> OK! Bóc tách chính xác tuyệt đối PHẦN 1 (Prompt), PHẦN 2 (Style/Tóm tắt phong cách), PHẦN 3 (5 Tiêu đề SEO & Slugs).")
+
 finally:
     shutil.rmtree(temp_dir, ignore_errors=True)
 
