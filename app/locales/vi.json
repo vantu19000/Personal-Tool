@@ -110,6 +110,11 @@
       "desc": "Dịch file SRT tự động bằng AI, hỗ trợ nhiều ngôn ngữ",
       "badge": "✦ AI"
     },
+    "xlsx-translator": {
+      "name": "XLSX Translator",
+      "desc": "Dịch file Excel (.xlsx) Sheet 1 cột 1 sang cột 2, tự phát hiện ngôn ngữ qua Ollama",
+      "badge": "✦ AI"
+    },
     "pdf-to-md": {
       "name": "PDF to Markdown",
       "desc": "Chuyển đổi file PDF sang Markdown với độ chính xác cao",
@@ -425,6 +430,45 @@
       "es": "Tiếng Tây Ban Nha",
       "pt-BR": "Tiếng Bồ Đào Nha - Brazil"
     }
+  },
+  "xlsx_translator": {
+    "page_title": "XLSX Translator",
+    "badge": "✦ AI Powered",
+    "description": "Dịch dữ liệu <code class=\"px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-xs\">.xlsx</code> từ <strong>Sheet 1, Cột 1 (A)</strong> sang <strong>Cột 2 (B)</strong> với tự động phát hiện ngôn ngữ nguồn qua Ollama (<code class=\"px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-xs\">translategemma:4b</code>).",
+    "checking_ollama": "Đang kiểm tra Ollama…",
+    "ollama_online": "Ollama Online ({count} model)",
+    "ollama_offline": "Ollama Chưa Bật (Offline)",
+    "warning_title": "Cảnh báo: Dịch vụ Ollama chưa được bật hoặc không thể kết nối!",
+    "recheck_btn": "Kiểm tra lại kết nối",
+    "warning_desc": "Công cụ XLSX Translator chạy mô hình AI dịch thuật offline thông qua Ollama. Hiện tại hệ thống không thể kết nối tới máy chủ Ollama.",
+    "setup_steps_title": "Các bước khởi động & câu lệnh lấy model về máy:",
+    "step1_title": "1. Khởi động dịch vụ Ollama:",
+    "step2_title": "2. Tải model dịch thuật mặc định (<span class=\"text-emerald-600 dark:text-emerald-400 font-bold\">translategemma:4b</span>):",
+    "model_note": "💡 <strong class=\"text-slate-700 dark:text-slate-300\">translategemma:4b</strong> là mô hình Google Gemma chuyên dụng cho dịch thuật đa ngôn ngữ, tự động nhận diện ngôn ngữ nguồn và dịch nhanh.",
+    "missing_model_title": "Chưa phát hiện model mặc định <code>translategemma:4b</code> trong Ollama",
+    "missing_model_btn": "Copy lệnh tải",
+    "missing_model_desc": "Ollama đang chạy nhưng máy bạn chưa có model mặc định <code>translategemma:4b</code>. Mở terminal và chạy lệnh sau để tải về:",
+    "form_title": "Dịch file Excel (.xlsx)",
+    "form_desc": "Tải lên file .xlsx — hệ thống tự động phát hiện ngôn ngữ từng dòng ở Sheet 1, Cột 1 (A) và ghi bản dịch vào Cột 2 (B).",
+    "file_label": "File Excel (.xlsx)",
+    "file_hint": "Chỉ chấp nhận file định dạng <code>.xlsx</code>. Sheet 1, cột A sẽ được dịch sang cột B.",
+    "source_lang_label": "Ngôn ngữ nguồn",
+    "source_lang_auto": "Tự động phát hiện ngôn ngữ (Auto-detect)",
+    "target_label": "Ngôn ngữ đích",
+    "model_label": "Model Ollama",
+    "skip_header_label": "Bỏ qua dòng đầu tiên (Dòng 1 là tiêu đề)",
+    "skip_header_hint": "Nếu tick chọn, dòng 1 (ví dụ: 'Keywords') sẽ không được dịch.",
+    "model_status_offline": "⚠️ Không liên hệ được Ollama — vui lòng bật Ollama để tải danh sách model.",
+    "ollama_notice": "⚠️ Ollama chưa chạy, quá trình dịch sẽ thất bại.",
+    "btn_translate": "Dịch file XLSX ↓",
+    "btn_translating": "Đang dịch XLSX…",
+    "confirm_offline": "Cảnh báo: Dịch vụ Ollama chưa được bật. Quá trình dịch nhiều khả năng sẽ thất bại.\n\nBạn có vẫn muốn tiếp tục không?",
+    "progress_title": "Tiến độ dịch",
+    "progress_preparing": "Đang đọc file Excel và chuẩn bị dữ liệu…",
+    "progress_rows": "Đã dịch {done}/{total} dòng (chunk {chunk}/{chunks})",
+    "progress_done": "✓ Hoàn thành! Đã xử lý {total} dòng ({translated} dòng dịch bằng AI, {passthrough} dòng giữ nguyên số/mã).",
+    "btn_download_again": "Tải file kết quả (.xlsx)",
+    "error_prefix": "Lỗi: "
   },
   "pdf_to_md": {
     "page_title": "PDF to Markdown",

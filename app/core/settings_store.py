@@ -201,6 +201,25 @@ DEFAULT_SRT_PROMPT = (
 )
 
 
+class XLSXSettings(BaseModel):
+    """XLSX Translator settings block (system prompt)."""
+
+    system_prompt: str = Field(..., min_length=5, max_length=8000)
+
+
+DEFAULT_XLSX_PROMPT = (
+    "Bạn là trình dịch thuật đa ngôn ngữ chuyên nghiệp. "
+    "Với mỗi phần tử trong mảng JSON đầu vào, hãy TỰ ĐỘNG PHÁT HIỆN ngôn ngữ nguồn của 'text' "
+    "(mỗi dòng có thể thuộc một ngôn ngữ khác nhau như tiếng Anh, Bồ Đào Nha, Pháp, Tây Ban Nha, "
+    "Đức, Hungary, Indonesia, Nhật, Hàn, Trung, Việt, v.v.) và dịch chính xác, tự nhiên sang {target_language}. "
+    "Nếu 'text' đã là {target_language} hoặc là mã số/ký hiệu thuần túy, hãy giữ nguyên hợp lý. "
+    "Giữ nguyên cấu trúc JSON và id, không giải thích, không thêm lời chào, không bọc markdown thừa. "
+    "Trả về DUY NHẤT một mảng JSON gồm các đối tượng "
+    '{"id": <số nguyên>, "text": "<bản dịch>"} — id giữ nguyên, '
+    "trật tự giữ nguyên, số lượng phần tử bằng với đầu vào."
+)
+
+
 # ---------------------------------------------------------------------------
 # Block registry — ADD A NEW TOOL'S CONFIG BLOCK HERE
 # ---------------------------------------------------------------------------
@@ -375,6 +394,25 @@ BLOCKS: Dict[str, BlockDef] = {
                 help_text=(
                     "Prompt gửi cho model Ollama. Dùng {target_language} để "
                     "điền ngôn ngữ đích (được thay tự động khi dịch)."
+                ),
+            ),
+        ],
+    ),
+    "xlsx_translator": BlockDef(
+        id="xlsx_translator",
+        title="XLSX Translator",
+        description="Cấu hình cho tool dịch file Excel (.xlsx) cột 1 sang cột 2.",
+        model=XLSXSettings,
+        default={"system_prompt": DEFAULT_XLSX_PROMPT},
+        fields=[
+            FieldDef(
+                key="system_prompt",
+                label="System prompt dịch XLSX",
+                kind="textarea",
+                placeholder="{target_language}",
+                help_text=(
+                    "Prompt gửi cho model Ollama. Dùng {target_language} để "
+                    "điền ngôn ngữ đích (mặc định tiếng Việt)."
                 ),
             ),
         ],

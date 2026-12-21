@@ -110,6 +110,11 @@
       "desc": "Translate subtitle SRT files automatically using AI, multi-language support",
       "badge": "✦ AI"
     },
+    "xlsx-translator": {
+      "name": "XLSX Translator",
+      "desc": "Translate Excel (.xlsx) Sheet 1 column 1 to column 2 with auto language detection via Ollama",
+      "badge": "✦ AI"
+    },
     "pdf-to-md": {
       "name": "PDF to Markdown",
       "desc": "Convert PDF documents to Markdown with high formatting accuracy",
@@ -425,6 +430,45 @@
       "es": "Spanish",
       "pt-BR": "Portuguese (Brazil)"
     }
+  },
+  "xlsx_translator": {
+    "page_title": "XLSX Translator",
+    "badge": "✦ AI Powered",
+    "description": "Translate <code class=\"px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-xs\">.xlsx</code> from <strong>Sheet 1, Column 1 (A)</strong> to <strong>Column 2 (B)</strong> with automatic source language detection via Ollama (<code class=\"px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-xs\">translategemma:4b</code>).",
+    "checking_ollama": "Checking Ollama status…",
+    "ollama_online": "Ollama Online ({count} models)",
+    "ollama_offline": "Ollama Not Running (Offline)",
+    "warning_title": "Warning: Ollama service is not running or unreachable!",
+    "recheck_btn": "Recheck Connection",
+    "warning_desc": "The XLSX Translator tool runs offline AI translation models via Ollama. Currently the system cannot connect to the Ollama server.",
+    "setup_steps_title": "Startup steps & commands to download models:",
+    "step1_title": "1. Start Ollama service:",
+    "step2_title": "2. Download default translation model (<span class=\"text-emerald-600 dark:text-emerald-400 font-bold\">translategemma:4b</span>):",
+    "model_note": "💡 <strong class=\"text-slate-700 dark:text-slate-300\">translategemma:4b</strong> is a Google Gemma model fine-tuned for multilingual translation with automatic language detection.",
+    "missing_model_title": "Default model <code>translategemma:4b</code> not detected in Ollama",
+    "missing_model_btn": "Copy pull command",
+    "missing_model_desc": "Ollama is running, but your machine does not have the default <code>translategemma:4b</code> model yet. Open a terminal and run:",
+    "form_title": "Translate Excel File (.xlsx)",
+    "form_desc": "Upload an .xlsx file — auto-detects each row's language in Sheet 1, Column 1 (A) and writes translations to Column 2 (B).",
+    "file_label": "Excel File (.xlsx)",
+    "file_hint": "Only <code>.xlsx</code> files are accepted. Sheet 1 Column A is translated into Column B.",
+    "source_lang_label": "Source Language",
+    "source_lang_auto": "Auto-detect source language",
+    "target_label": "Target Language",
+    "model_label": "Ollama Model",
+    "skip_header_label": "Skip first row (Row 1 is header)",
+    "skip_header_hint": "When checked, Row 1 (e.g. 'Keywords') will not be translated.",
+    "model_status_offline": "⚠️ Cannot contact Ollama — please start Ollama to load model list.",
+    "ollama_notice": "⚠️ Ollama is offline, translation will fail.",
+    "btn_translate": "Translate XLSX ↓",
+    "btn_translating": "Translating XLSX…",
+    "confirm_offline": "Warning: Ollama service is not running. Translation is likely to fail.\n\nDo you still want to proceed?",
+    "progress_title": "Translation Progress",
+    "progress_preparing": "Reading Excel file and preparing rows…",
+    "progress_rows": "Translated {done}/{total} rows (chunk {chunk}/{chunks})",
+    "progress_done": "✓ Done! Processed {total} rows ({translated} AI-translated, {passthrough} numeric/code kept).",
+    "btn_download_again": "Download Translated File (.xlsx)",
+    "error_prefix": "Error: "
   },
   "pdf_to_md": {
     "page_title": "PDF to Markdown",

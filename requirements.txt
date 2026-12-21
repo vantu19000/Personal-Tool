@@ -11,6 +11,9 @@ aiohttp
 # --- SRT / subtitle ---
 pysrt
 
+# --- Excel (.xlsx) ---
+openpyxl
+
 # --- HTML parsing & crawling ---
 beautifulsoup4>=4.12.0
 

@@ -36,6 +36,7 @@ from app.tools.pdf_to_md import router as pdf_to_md_router
 from app.tools.slufy import router as slufy_router
 from app.tools.srt_translator import router as srt_translator_router
 from app.tools.text_counter import router as text_counter_router
+from app.tools.xlsx_translator import router as xlsx_translator_router
 
 
 class I18nMiddleware(BaseHTTPMiddleware):
@@ -118,6 +119,7 @@ def create_app() -> FastAPI:
     app.include_router(image_to_prompt_router, prefix="/tools", tags=["image-to-prompt"])
     app.include_router(prompt_templates_router, tags=["prompt-templates"])
     app.include_router(srt_translator_router, prefix="/tools", tags=["srt-translator"])
+    app.include_router(xlsx_translator_router, prefix="/tools", tags=["xlsx-translator"])
 
     # Register Slufy's router.
     app.include_router(slufy_router, prefix="/tools", tags=["slufy"])
