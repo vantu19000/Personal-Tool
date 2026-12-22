@@ -135,6 +135,11 @@
       "desc": "Tính hash cho file hoặc text (MD5, SHA1, SHA256, ...)",
       "badge": "Văn bản"
     },
+    "wordpress": {
+      "name": "WordPress Manager",
+      "desc": "Xem bài viết từ WordPress API, upload ảnh local, thay link thật và ghép HTML vào bài viết hiện có",
+      "badge": "✦ WordPress"
+    },
     "text-counter": {
       "name": "Text Counter",
       "desc": "Đếm ký tự, từ, dòng trong văn bản thời gian thực",
@@ -171,6 +176,16 @@
             "label": "OpenAI Base URL (Dùng chung hệ thống)",
             "placeholder": "https://api.openai.com/v1",
             "help_text": "Địa chỉ endpoint OpenAI API dùng chung (mặc định https://api.openai.com/v1)."
+          },
+          "deepseek_api_key": {
+            "label": "DeepSeek API Key (Dùng chung hệ thống)",
+            "placeholder": "sk-...",
+            "help_text": "Khóa API DeepSeek dùng chung cho toàn hệ thống (bắt đầu bằng sk-...)."
+          },
+          "deepseek_base_url": {
+            "label": "DeepSeek Base URL (Dùng chung hệ thống)",
+            "placeholder": "https://api.deepseek.com",
+            "help_text": "Địa chỉ endpoint DeepSeek API dùng chung (mặc định https://api.deepseek.com)."
           }
         }
       },

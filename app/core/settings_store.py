@@ -75,7 +75,7 @@ class BlockDef:
 
 
 class SystemSettings(BaseModel):
-    """App-wide settings block (homepage title + description + shared Ollama config + shared OpenAI config)."""
+    """App-wide settings block (homepage title + description + shared Ollama config + shared OpenAI/DeepSeek config)."""
 
     home_title: str = Field(..., max_length=300)
     home_description: str = Field(..., max_length=1000)
@@ -83,6 +83,8 @@ class SystemSettings(BaseModel):
     ollama_base_url: str = Field("http://localhost:11434", max_length=200)
     openai_api_key: str = Field("", max_length=200)
     openai_base_url: str = Field("https://api.openai.com/v1", max_length=300)
+    deepseek_api_key: str = Field("", max_length=200)
+    deepseek_base_url: str = Field("https://api.deepseek.com", max_length=300)
 
 
 class PdfToMdSettings(BaseModel):
@@ -100,6 +102,7 @@ class PdfToMdSettings(BaseModel):
 class ImageToPromptSettings(BaseModel):
     """Image to Prompt settings block."""
 
+    default_provider: str = Field("ollama", max_length=50)
     default_model: str = Field("qwen3.8:latest", max_length=100)
     default_language: str = Field("pt-BR", max_length=20)
     character_description: str = Field("", max_length=500)
@@ -179,6 +182,18 @@ class ImageCompressorSettings(BaseModel):
     backup_folder_name: str = Field("backup", min_length=1, max_length=100)
 
 
+class WordPressSettings(BaseModel):
+    """WordPress REST API settings block."""
+
+    site_url: str = Field("https://ondebug.net", max_length=300)
+    username: str = Field("", max_length=200)
+    api_key: str = Field("", max_length=500)
+    auth_mode: str = Field("basic", max_length=20)
+    default_html_filename: str = Field("article.html", min_length=1, max_length=200)
+    posts_per_page: int = Field(20, ge=1, le=100)
+    timeout_seconds: int = Field(60, ge=5, le=600)
+
+
 class SRTSettings(BaseModel):
     """SRT Translator settings block (the model's system prompt).
 
@@ -240,6 +255,8 @@ BLOCKS: Dict[str, BlockDef] = {
             "ollama_base_url": "http://localhost:11434",
             "openai_api_key": "",
             "openai_base_url": "https://api.openai.com/v1",
+            "deepseek_api_key": "",
+            "deepseek_base_url": "https://api.deepseek.com",
         },
         fields=[
             FieldDef(
@@ -282,14 +299,29 @@ BLOCKS: Dict[str, BlockDef] = {
                 placeholder="https://api.openai.com/v1",
                 help_text="Địa chỉ endpoint OpenAI API dùng chung (mặc định https://api.openai.com/v1).",
             ),
+            FieldDef(
+                key="deepseek_api_key",
+                label="DeepSeek API Key (Dùng chung hệ thống)",
+                kind="password",
+                placeholder="sk-...",
+                help_text="Khóa API DeepSeek dùng chung (bắt đầu bằng sk-...). Có thể cấu hình tại đây, trong app/data/settings.json hoặc biến môi trường DEEPSEEK_API_KEY.",
+            ),
+            FieldDef(
+                key="deepseek_base_url",
+                label="DeepSeek Base URL (Dùng chung hệ thống)",
+                kind="text",
+                placeholder="https://api.deepseek.com",
+                help_text="Địa chỉ endpoint DeepSeek API (mặc định https://api.deepseek.com).",
+            ),
         ],
     ),
     "image_to_prompt": BlockDef(
         id="image_to_prompt",
         title="Image to Prompt",
-        description="Cấu hình cho tool dịch ngược ảnh sang prompt AI qua Ollama Vision.",
+        description="Cấu hình cho tool dịch ngược ảnh sang prompt AI qua Ollama Vision hoặc DeepSeek API.",
         model=ImageToPromptSettings,
         default={
+            "default_provider": "ollama",
             "default_model": "qwen3.8:latest",
             "default_language": "pt-BR",
             "character_description": "",
@@ -509,6 +541,75 @@ BLOCKS: Dict[str, BlockDef] = {
                 kind="text",
                 placeholder="backup",
                 help_text="Tên thư mục con tự động tạo để chứa ảnh gốc khi nén theo thư mục (mặc định: backup).",
+            ),
+        ],
+    ),
+    "wordpress": BlockDef(
+        id="wordpress",
+        title="WordPress (ondebug.net)",
+        description="Cấu hình kết nối WordPress REST API để xem danh sách bài viết, upload ảnh và ghép nội dung.",
+        model=WordPressSettings,
+        default={
+            "site_url": "https://ondebug.net",
+            "username": "",
+            "api_key": "",
+            "auth_mode": "basic",
+            "default_html_filename": "article.html",
+            "posts_per_page": 20,
+            "timeout_seconds": 60,
+        },
+        fields=[
+            FieldDef(
+                key="site_url",
+                label="Domain / URL trang WordPress",
+                kind="text",
+                placeholder="https://ondebug.net",
+                help_text="Địa chỉ trang WordPress (không cần /wp-json). Mặc định: https://ondebug.net.",
+            ),
+            FieldDef(
+                key="auth_mode",
+                label="Chế độ xác thực API",
+                kind="select",
+                options=[
+                    {"value": "basic", "label": "Application Password (Basic Auth: Username + API Key)"},
+                    {"value": "bearer", "label": "Bearer Token (JWT / Custom API Key)"},
+                ],
+                help_text="Mặc định WordPress REST API dùng Application Password (Basic Auth).",
+            ),
+            FieldDef(
+                key="username",
+                label="Username WordPress",
+                kind="text",
+                placeholder="admin",
+                help_text="Bắt buộc khi dùng Application Password (Basic Auth). Bỏ trống nếu dùng Bearer Token.",
+            ),
+            FieldDef(
+                key="api_key",
+                label="API Key / Application Password",
+                kind="password",
+                placeholder="xxxx xxxx xxxx xxxx xxxx xxxx",
+                help_text="Tạo trong WP Admin → Users → Profile → Application Passwords.",
+            ),
+            FieldDef(
+                key="default_html_filename",
+                label="Tên file HTML nội dung mặc định",
+                kind="text",
+                placeholder="article.html",
+                help_text="Tên file HTML nằm trong thư mục bài viết (mặc định: article.html).",
+            ),
+            FieldDef(
+                key="posts_per_page",
+                label="Số bài viết mỗi trang",
+                kind="number",
+                placeholder="20",
+                help_text="Số bài viết hiển thị mỗi trang khi tải danh sách từ WordPress (1 - 100).",
+            ),
+            FieldDef(
+                key="timeout_seconds",
+                label="Thời gian chờ API (giây)",
+                kind="number",
+                placeholder="60",
+                help_text="Thời gian chờ tối đa cho mỗi request gọi WordPress API (5 - 600 giây).",
             ),
         ],
     ),

@@ -1,0 +1,662 @@
+{% extends "base.html" %}
+
+{% block title %}WordPress Manager · {{ settings.APP_NAME }}{% endblock %}
+{% block page_title %}WordPress Manager{% endblock %}
+
+{% block content %}
+<div class="space-y-6 w-full">
+
+    <!-- Header Card -->
+    <section class="rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/90 dark:border-slate-800/80 p-6 sm:p-7 shadow-xs">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="flex items-start gap-3.5">
+                <div class="w-11 h-11 rounded-2xl bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <i data-lucide="globe" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <h1 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">WordPress Manager</h1>
+                        <span id="wp-site-badge" class="inline-flex items-center gap-1.5 text-xs font-mono px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                            <span id="wp-status-dot" class="w-2 h-2 rounded-full {% if wp_status.is_ready %}bg-emerald-500{% else %}bg-amber-500{% endif %}"></span>
+                            <span>{{ wp_status.site_url }}</span>
+                        </span>
+                    </div>
+                    <p class="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                        Xem danh sách bài viết từ WordPress REST API, tự động upload ảnh local từ thư mục, thay link thật vào file HTML và ghép nội dung vào bài viết hiện có.
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2.5 flex-wrap shrink-0">
+                <button type="button" id="wp-test-btn"
+                        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer">
+                    <i data-lucide="plug-zap" class="w-4 h-4 text-sky-600 dark:text-sky-400"></i>
+                    <span>Kiểm tra kết nối</span>
+                </button>
+                <a href="/settings#wordpress_site_url"
+                   class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition">
+                    <i data-lucide="settings" class="w-4 h-4 text-slate-500"></i>
+                    <span>Cấu hình WP</span>
+                </a>
+                <button type="button" disabled
+                        title="Chức năng thêm bài viết mới tạm thời bỏ qua"
+                        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-xs font-semibold cursor-not-allowed border border-dashed border-slate-300 dark:border-slate-700">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Thêm bài viết (Tạm bỏ qua)</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Config Warning Banner -->
+        {% if not wp_status.is_ready %}
+        <div class="mt-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <div class="flex items-center gap-2">
+                <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400"></i>
+                <span>
+                    Chưa cấu hình đầy đủ <strong>{% if not wp_status.has_api_key %}API Key{% endif %}{% if not wp_status.has_api_key and wp_status.auth_mode == 'basic' and not wp_status.has_username %} &amp; {% endif %}{% if wp_status.auth_mode == 'basic' and not wp_status.has_username %}Username{% endif %}</strong> cho <strong>{{ wp_status.site_url }}</strong>. Bạn vẫn có thể xem bài viết công khai (nếu site cho phép), nhưng cần nhập API Key để upload ảnh &amp; chỉnh sửa.
+                </span>
+            </div>
+            <a href="/settings#wordpress_api_key" class="font-semibold underline whitespace-nowrap hover:text-amber-900 dark:hover:text-amber-200">
+                Mở Cấu hình →
+            </a>
+        </div>
+        {% endif %}
+
+        <!-- Inline status feedback -->
+        <div id="wp-banner" class="hidden mt-4 rounded-xl p-3.5 text-xs font-medium flex items-center gap-2"></div>
+    </section>
+
+    <!-- Filters & Post List Card -->
+    <section class="rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/90 dark:border-slate-800/80 shadow-xs overflow-hidden">
+        <!-- Toolbar -->
+        <div class="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800/80 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="flex flex-1 items-center gap-2.5 flex-wrap">
+                <div class="relative flex-1 min-w-[220px] max-w-md">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input type="text" id="wp-search-input" placeholder="Tìm tiêu đề hoặc nội dung bài viết..."
+                           class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 pl-10 pr-3.5 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition">
+                </div>
+
+                <select id="wp-status-filter"
+                        class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 px-3 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition">
+                    <option value="any">Tất cả trạng thái</option>
+                    <option value="publish">Đã xuất bản (publish)</option>
+                    <option value="draft">Bản nháp (draft)</option>
+                    <option value="pending">Chờ duyệt (pending)</option>
+                    <option value="private">Riêng tư (private)</option>
+                    <option value="future">Hẹn giờ (future)</option>
+                </select>
+
+                <button type="button" id="wp-search-btn"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition cursor-pointer">
+                    <i data-lucide="filter" class="w-3.5 h-3.5"></i>
+                    <span>Lọc</span>
+                </button>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <span id="wp-total-label" class="text-xs text-slate-500 dark:text-slate-400 font-mono">0 bài viết</span>
+                <button type="button" id="wp-refresh-btn"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                    <span>Tải lại</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Table -->
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <th class="px-5 py-3 w-20">ID</th>
+                        <th class="px-5 py-3">Tiêu đề &amp; Slug</th>
+                        <th class="px-5 py-3 w-36">Trạng thái</th>
+                        <th class="px-5 py-3 w-44">Cập nhật lần cuối</th>
+                        <th class="px-5 py-3 w-48 text-right">Hành động</th>
+                    </tr>
+                </thead>
+                <tbody id="wp-posts-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
+                    <tr>
+                        <td colspan="5" class="px-5 py-10 text-center text-xs text-slate-400">
+                            Đang tải danh sách bài viết từ {{ wp_status.site_url }}...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination -->
+        <div class="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span id="wp-page-info">Trang 1 / 1</span>
+            <div class="flex items-center gap-2">
+                <button type="button" id="wp-prev-btn" disabled
+                        class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition cursor-pointer">
+                    ← Trước
+                </button>
+                <button type="button" id="wp-next-btn" disabled
+                        class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition cursor-pointer">
+                    Sau →
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+<!-- Edit & Merge Content Modal -->
+<div id="wp-edit-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-4xl max-h-[92vh] rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden">
+        <!-- Modal Header -->
+        <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-4">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span id="modal-post-id" class="text-[11px] font-mono px-2 py-0.5 rounded bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 font-bold">#0</span>
+                    <h2 id="modal-post-title" class="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">Chỉnh sửa bài viết</h2>
+                </div>
+                <p id="modal-post-meta" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono truncate"></p>
+            </div>
+            <button type="button" id="modal-close-btn"
+                    class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <!-- Modal Body (Scrollable) -->
+        <div class="p-6 overflow-y-auto space-y-5 flex-1">
+            <!-- Step 1: Current Post Content Preview -->
+            <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 p-4">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                        <i data-lucide="file-text" class="w-4 h-4 text-sky-600 dark:text-sky-400"></i>
+                        <span>1. Nội dung hiện tại trên WordPress</span>
+                    </h3>
+                    <span id="modal-current-stats" class="text-[11px] font-mono text-slate-500 dark:text-slate-400">Đang tải...</span>
+                </div>
+                <pre id="modal-current-content" class="max-h-40 overflow-auto rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 text-[11px] font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words"></pre>
+                <p id="modal-raw-warning" class="hidden mt-2 text-[11px] text-amber-600 dark:text-amber-400">
+                    Lưu ý: Chưa lấy được content.raw (thiếu quyền hoặc chưa nhập API Key). Khi lưu có thể làm mất comment Gutenberg block.
+                </p>
+            </div>
+
+            <!-- Step 2: Select Local Folder -->
+            <div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                    <i data-lucide="folder-open" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                    <span>2. Chọn thư mục chứa HTML &amp; ảnh local</span>
+                </h3>
+
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                    <div class="md:col-span-7">
+                        <input type="text" id="modal-folder-input" placeholder="D:\duong-dan\thu-muc-bai-viet"
+                               class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 px-3.5 py-2 text-xs sm:text-sm font-mono text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition">
+                    </div>
+                    <div class="md:col-span-2">
+                        <input type="text" id="modal-html-filename" value="{{ wp_status.default_html_filename }}" placeholder="article.html"
+                               class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 px-3 py-2 text-xs sm:text-sm font-mono text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition">
+                    </div>
+                    <div class="md:col-span-3 flex items-center gap-2">
+                        <button type="button" id="modal-browse-btn"
+                                class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer">
+                            <i data-lucide="folder-search" class="w-3.5 h-3.5"></i>
+                            <span>Chọn...</span>
+                        </button>
+                        <button type="button" id="modal-scan-btn"
+                                class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition cursor-pointer">
+                            <i data-lucide="scan-search" class="w-3.5 h-3.5"></i>
+                            <span>Quét</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Merge position -->
+                <div class="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-600 dark:text-slate-300">
+                    <span class="font-semibold">Vị trí ghép nội dung mới:</span>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" name="merge-position" value="append" checked class="accent-sky-600">
+                        <span>Ghép vào cuối bài viết hiện tại (Append)</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" name="merge-position" value="prepend" class="accent-sky-600">
+                        <span>Ghép vào đầu bài viết hiện tại (Prepend)</span>
+                    </label>
+                </div>
+
+                <!-- Scan error -->
+                <div id="modal-scan-error" class="hidden rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 p-3 text-xs text-rose-700 dark:text-rose-300"></div>
+
+                <!-- Scan results -->
+                <div id="modal-scan-result" class="hidden space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="font-semibold text-slate-700 dark:text-slate-200">Kết quả quét thư mục:</span>
+                        <span id="modal-scan-summary" class="font-mono text-slate-500 dark:text-slate-400"></span>
+                    </div>
+
+                    <div id="modal-images-list" class="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40"></div>
+
+                    <details class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+                        <summary class="px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                            Xem trước nội dung file HTML mới
+                        </summary>
+                        <pre id="modal-new-html-preview" class="max-h-48 overflow-auto p-3 pt-0 text-[11px] font-mono text-slate-600 dark:text-slate-300 whitespace-pre-wrap break-words"></pre>
+                    </details>
+                </div>
+            </div>
+
+            <!-- Step 3: Upload & Merge Log -->
+            <div id="modal-result-box" class="hidden rounded-xl border p-4 space-y-3">
+                <div id="modal-result-message" class="text-xs sm:text-sm font-semibold"></div>
+                <div id="modal-upload-log" class="max-h-48 overflow-y-auto space-y-1.5 text-[11px] font-mono"></div>
+            </div>
+        </div>
+
+        <!-- Modal Footer -->
+        <div class="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 flex items-center justify-between gap-3">
+            <button type="button" id="modal-cancel-btn"
+                    class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer">
+                Đóng
+            </button>
+            <button type="button" id="modal-merge-btn" disabled
+                    class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer">
+                <i data-lucide="cloud-upload" class="w-4 h-4"></i>
+                <span>Upload ảnh &amp; Ghép vào bài viết</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const state = {
+        page: 1,
+        totalPages: 1,
+        activePostId: null,
+        scannedReady: false,
+    };
+
+    const banner = document.getElementById("wp-banner");
+    const tbody = document.getElementById("wp-posts-tbody");
+    const totalLabel = document.getElementById("wp-total-label");
+    const pageInfo = document.getElementById("wp-page-info");
+    const prevBtn = document.getElementById("wp-prev-btn");
+    const nextBtn = document.getElementById("wp-next-btn");
+    const searchInput = document.getElementById("wp-search-input");
+    const statusFilter = document.getElementById("wp-status-filter");
+    const searchBtn = document.getElementById("wp-search-btn");
+    const refreshBtn = document.getElementById("wp-refresh-btn");
+    const testBtn = document.getElementById("wp-test-btn");
+    const statusDot = document.getElementById("wp-status-dot");
+
+    // Modal elements
+    const modal = document.getElementById("wp-edit-modal");
+    const modalCloseBtn = document.getElementById("modal-close-btn");
+    const modalCancelBtn = document.getElementById("modal-cancel-btn");
+    const modalPostId = document.getElementById("modal-post-id");
+    const modalPostTitle = document.getElementById("modal-post-title");
+    const modalPostMeta = document.getElementById("modal-post-meta");
+    const modalCurrentStats = document.getElementById("modal-current-stats");
+    const modalCurrentContent = document.getElementById("modal-current-content");
+    const modalRawWarning = document.getElementById("modal-raw-warning");
+    const modalFolderInput = document.getElementById("modal-folder-input");
+    const modalHtmlFilename = document.getElementById("modal-html-filename");
+    const modalBrowseBtn = document.getElementById("modal-browse-btn");
+    const modalScanBtn = document.getElementById("modal-scan-btn");
+    const modalScanError = document.getElementById("modal-scan-error");
+    const modalScanResult = document.getElementById("modal-scan-result");
+    const modalScanSummary = document.getElementById("modal-scan-summary");
+    const modalImagesList = document.getElementById("modal-images-list");
+    const modalNewHtmlPreview = document.getElementById("modal-new-html-preview");
+    const modalMergeBtn = document.getElementById("modal-merge-btn");
+    const modalResultBox = document.getElementById("modal-result-box");
+    const modalResultMessage = document.getElementById("modal-result-message");
+    const modalUploadLog = document.getElementById("modal-upload-log");
+
+    function showBanner(type, message) {
+        banner.classList.remove(
+            "hidden",
+            "bg-emerald-50", "dark:bg-emerald-950/40", "border", "border-emerald-200", "dark:border-emerald-800/60", "text-emerald-800", "dark:text-emerald-300",
+            "bg-rose-50", "dark:bg-rose-950/40", "border-rose-200", "dark:border-rose-800/60", "text-rose-800", "dark:text-rose-300",
+            "bg-sky-50", "dark:bg-sky-950/40", "border-sky-200", "dark:border-sky-800/60", "text-sky-800", "dark:text-sky-300"
+        );
+        if (type === "success") {
+            banner.classList.add("bg-emerald-50", "dark:bg-emerald-950/40", "border", "border-emerald-200", "dark:border-emerald-800/60", "text-emerald-800", "dark:text-emerald-300");
+        } else if (type === "error") {
+            banner.classList.add("bg-rose-50", "dark:bg-rose-950/40", "border", "border-rose-200", "dark:border-rose-800/60", "text-rose-800", "dark:text-rose-300");
+        } else {
+            banner.classList.add("bg-sky-50", "dark:bg-sky-950/40", "border", "border-sky-200", "dark:border-sky-800/60", "text-sky-800", "dark:text-sky-300");
+        }
+        banner.textContent = message;
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement("div");
+        div.textContent = text == null ? "" : String(text);
+        return div.innerHTML;
+    }
+
+    function formatBytes(bytes) {
+        if (!bytes) return "0 B";
+        const k = 1024;
+        const sizes = ["B", "KB", "MB", "GB"];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return (bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 1) + " " + sizes[i];
+    }
+
+    function statusBadge(status) {
+        const map = {
+            publish: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+            draft: "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
+            pending: "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300",
+            private: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+            future: "bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300",
+        };
+        const cls = map[status] || "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300";
+        return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold ${cls}">${escapeHtml(status)}</span>`;
+    }
+
+    function formatDate(iso) {
+        if (!iso) return "—";
+        return iso.replace("T", " ").slice(0, 16);
+    }
+
+    async function loadPosts(page = 1) {
+        state.page = page;
+        tbody.innerHTML = `<tr><td colspan="5" class="px-5 py-10 text-center text-xs text-slate-400">Đang tải danh sách bài viết...</td></tr>`;
+
+        const params = new URLSearchParams({
+            page: String(page),
+            status: statusFilter.value || "any",
+        });
+        const q = searchInput.value.trim();
+        if (q) params.set("search", q);
+
+        try {
+            const resp = await fetch(`/tools/wordpress/api/posts?${params.toString()}`);
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.error || "Không thể tải danh sách bài viết.");
+            }
+
+            state.totalPages = data.total_pages || 1;
+            totalLabel.textContent = `${data.total || 0} bài viết`;
+            pageInfo.textContent = `Trang ${data.page} / ${state.totalPages}`;
+            prevBtn.disabled = data.page <= 1;
+            nextBtn.disabled = data.page >= state.totalPages;
+
+            if (!data.items || data.items.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="px-5 py-10 text-center text-xs text-slate-400">Không có bài viết nào phù hợp bộ lọc.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = data.items.map(post => `
+                <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
+                    <td class="px-5 py-3.5 font-mono text-xs text-slate-500 dark:text-slate-400">#${escapeHtml(post.id)}</td>
+                    <td class="px-5 py-3.5">
+                        <div class="font-semibold text-slate-900 dark:text-white text-sm leading-snug">${escapeHtml(post.title)}</div>
+                        <div class="mt-0.5 flex items-center gap-2 text-[11px] font-mono text-slate-400">
+                            <span class="truncate max-w-md">${escapeHtml(post.slug)}</span>
+                            ${post.link ? `<a href="${escapeHtml(post.link)}" target="_blank" rel="noopener" class="text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-0.5">Xem ↗</a>` : ""}
+                        </div>
+                    </td>
+                    <td class="px-5 py-3.5">${statusBadge(post.status)}</td>
+                    <td class="px-5 py-3.5 font-mono text-xs text-slate-500 dark:text-slate-400">${escapeHtml(formatDate(post.modified))}</td>
+                    <td class="px-5 py-3.5 text-right">
+                        <button type="button" data-edit-id="${escapeHtml(post.id)}"
+                                class="wp-edit-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition cursor-pointer">
+                            <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+                            <span>Edit &amp; Ghép HTML</span>
+                        </button>
+                    </td>
+                </tr>
+            `).join("");
+
+            tbody.querySelectorAll(".wp-edit-btn").forEach(btn => {
+                btn.addEventListener("click", () => openEditModal(btn.getAttribute("data-edit-id")));
+            });
+            if (window.lucide) window.lucide.createIcons();
+        } catch (err) {
+            tbody.innerHTML = `<tr><td colspan="5" class="px-5 py-10 text-center text-xs text-rose-500">${escapeHtml(err.message)}</td></tr>`;
+        }
+    }
+
+    async function testConnection() {
+        testBtn.disabled = true;
+        try {
+            const resp = await fetch("/tools/wordpress/api/test-connection", { method: "POST" });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.error || "Kết nối thất bại.");
+            }
+            statusDot.classList.remove("bg-amber-500", "bg-rose-500");
+            statusDot.classList.add("bg-emerald-500");
+            showBanner("success", `Kết nối thành công tới ${data.site_url} (user: ${data.user?.name || "OK"}).`);
+        } catch (err) {
+            statusDot.classList.remove("bg-emerald-500");
+            statusDot.classList.add("bg-rose-500");
+            showBanner("error", err.message);
+        } finally {
+            testBtn.disabled = false;
+        }
+    }
+
+    function resetModalState() {
+        state.scannedReady = false;
+        modalMergeBtn.disabled = true;
+        modalScanError.classList.add("hidden");
+        modalScanResult.classList.add("hidden");
+        modalResultBox.classList.add("hidden");
+        modalUploadLog.innerHTML = "";
+        modalImagesList.innerHTML = "";
+        modalNewHtmlPreview.textContent = "";
+    }
+
+    async function openEditModal(postId) {
+        state.activePostId = postId;
+        resetModalState();
+        modalPostId.textContent = `#${postId}`;
+        modalPostTitle.textContent = "Đang tải bài viết...";
+        modalPostMeta.textContent = "";
+        modalCurrentStats.textContent = "Đang tải...";
+        modalCurrentContent.textContent = "";
+        modalRawWarning.classList.add("hidden");
+        modal.classList.remove("hidden");
+
+        try {
+            const resp = await fetch(`/tools/wordpress/api/posts/${postId}`);
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.error || "Không thể tải chi tiết bài viết.");
+            }
+            const post = data.post;
+            modalPostTitle.textContent = post.title;
+            modalPostMeta.textContent = `Slug: ${post.slug} · Status: ${post.status} · Modified: ${formatDate(post.modified)}`;
+            modalCurrentStats.textContent = `${(post.content || "").length.toLocaleString()} ký tự (${post.content_is_raw ? "raw" : "rendered"})`;
+            modalCurrentContent.textContent = post.content || "(Bài viết hiện chưa có nội dung)";
+            if (!post.content_is_raw) {
+                modalRawWarning.classList.remove("hidden");
+            }
+        } catch (err) {
+            modalPostTitle.textContent = "Lỗi tải bài viết";
+            modalCurrentStats.textContent = "Lỗi";
+            modalCurrentContent.textContent = err.message;
+        }
+    }
+
+    function closeModal() {
+        modal.classList.add("hidden");
+        state.activePostId = null;
+    }
+
+    async function browseFolder() {
+        modalBrowseBtn.disabled = true;
+        try {
+            const resp = await fetch("/tools/wordpress/api/browse-folder", { method: "POST" });
+            const data = await resp.json();
+            if (data.success && data.folder) {
+                modalFolderInput.value = data.folder;
+                await scanFolder();
+            }
+        } catch (err) {
+            modalScanError.textContent = "Không mở được hộp thoại chọn thư mục: " + err.message;
+            modalScanError.classList.remove("hidden");
+        } finally {
+            modalBrowseBtn.disabled = false;
+        }
+    }
+
+    async function scanFolder() {
+        resetModalState();
+        const folderPath = modalFolderInput.value.trim();
+        const htmlFilename = modalHtmlFilename.value.trim() || "article.html";
+        if (!folderPath) {
+            modalScanError.textContent = "Vui lòng nhập hoặc chọn đường dẫn thư mục.";
+            modalScanError.classList.remove("hidden");
+            return;
+        }
+
+        modalScanBtn.disabled = true;
+        try {
+            const resp = await fetch("/tools/wordpress/api/scan-folder", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ folder_path: folderPath, html_filename: htmlFilename }),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.error || "Không thể quét thư mục.");
+            }
+
+            modalScanSummary.textContent = `HTML: ${data.html_length.toLocaleString()} ký tự · Ảnh: ${data.existing_images}/${data.total_images} sẵn sàng`;
+            modalNewHtmlPreview.textContent = data.html_preview || "";
+
+            if (data.images && data.images.length > 0) {
+                modalImagesList.innerHTML = data.images.map(img => `
+                    <div class="px-3 py-2 flex items-center justify-between gap-3 text-xs">
+                        <div class="min-w-0">
+                            <div class="font-mono text-slate-800 dark:text-slate-100 truncate">${escapeHtml(img.src)}</div>
+                            ${img.alt ? `<div class="text-[11px] text-slate-400 truncate">alt: ${escapeHtml(img.alt)}</div>` : ""}
+                        </div>
+                        <div class="shrink-0 flex items-center gap-2">
+                            <span class="font-mono text-[11px] text-slate-400">${img.exists ? formatBytes(img.size) : "—"}</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${img.exists ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"}">
+                                ${img.exists ? "OK" : "THIẾU"}
+                            </span>
+                        </div>
+                    </div>
+                `).join("");
+            } else {
+                modalImagesList.innerHTML = `<div class="px-3 py-3 text-xs text-slate-400 text-center">Không phát hiện ảnh local nào trong file HTML (sẽ ghép HTML trực tiếp).</div>`;
+            }
+
+            modalScanResult.classList.remove("hidden");
+            state.scannedReady = data.missing_images === 0;
+            modalMergeBtn.disabled = !state.scannedReady;
+
+            if (data.missing_images > 0) {
+                modalScanError.textContent = `Thiếu ${data.missing_images} file ảnh local được tham chiếu trong ${data.html_filename}. Vui lòng bổ sung đủ ảnh trước khi upload.`;
+                modalScanError.classList.remove("hidden");
+            }
+        } catch (err) {
+            modalScanError.textContent = err.message;
+            modalScanError.classList.remove("hidden");
+        } finally {
+            modalScanBtn.disabled = false;
+        }
+    }
+
+    async function mergePost() {
+        if (!state.activePostId) return;
+        const folderPath = modalFolderInput.value.trim();
+        const htmlFilename = modalHtmlFilename.value.trim() || "article.html";
+        const posEl = document.querySelector('input[name="merge-position"]:checked');
+        const position = posEl ? posEl.value : "append";
+
+        modalMergeBtn.disabled = true;
+        modalMergeBtn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Đang upload ảnh &amp; cập nhật...</span>`;
+        if (window.lucide) window.lucide.createIcons();
+
+        modalResultBox.className = "rounded-xl border border-sky-200 dark:border-sky-800/60 bg-sky-50/60 dark:bg-sky-950/30 p-4 space-y-2";
+        modalResultMessage.textContent = "Đang tải bài viết hiện tại, upload ảnh local lên WordPress và ghép HTML...";
+        modalUploadLog.innerHTML = "";
+        modalResultBox.classList.remove("hidden");
+
+        try {
+            const resp = await fetch(`/tools/wordpress/api/posts/${state.activePostId}/merge`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ folder_path: folderPath, html_filename: htmlFilename, position }),
+            });
+            const data = await resp.json();
+
+            if (data.upload_results && data.upload_results.length > 0) {
+                modalUploadLog.innerHTML += data.upload_results.map(item => `
+                    <div class="p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 break-all">
+                        <span class="text-emerald-600 dark:text-emerald-400 font-bold">✓</span>
+                        <span class="text-slate-600 dark:text-slate-300">${escapeHtml(item.src)}</span>
+                        <span class="text-slate-400"> → </span>
+                        <a href="${escapeHtml(item.source_url)}" target="_blank" rel="noopener" class="text-sky-600 dark:text-sky-400 hover:underline">${escapeHtml(item.source_url)}</a>
+                    </div>
+                `).join("");
+            }
+            if (data.upload_errors && data.upload_errors.length > 0) {
+                modalUploadLog.innerHTML += data.upload_errors.map(item => `
+                    <div class="p-2 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 break-all text-rose-700 dark:text-rose-300">
+                        ✗ ${escapeHtml(item.src)}: ${escapeHtml(item.error)}
+                    </div>
+                `).join("");
+            }
+
+            if (!resp.ok || !data.success) {
+                throw new Error(data.error || "Cập nhật bài viết thất bại.");
+            }
+
+            modalResultBox.className = "rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/30 p-4 space-y-3 text-emerald-800 dark:text-emerald-300";
+            const linkHtml = data.post?.link
+                ? ` <a href="${escapeHtml(data.post.link)}" target="_blank" rel="noopener" class="underline font-bold ml-1">Xem bài viết trên web ↗</a>`
+                : "";
+            modalResultMessage.innerHTML = `Cập nhật thành công! Đã upload <strong>${data.uploaded_count}</strong> ảnh, ghép HTML (${data.original_length.toLocaleString()} + ${data.added_length.toLocaleString()} → ${data.merged_length.toLocaleString()} ký tự).${linkHtml}`;
+
+            // Refresh current preview and post table
+            if (data.post && data.post.content != null) {
+                modalCurrentContent.textContent = data.post.content;
+                modalCurrentStats.textContent = `${data.post.content.length.toLocaleString()} ký tự`;
+            }
+            await loadPosts(state.page);
+        } catch (err) {
+            modalResultBox.className = "rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 p-4 space-y-3 text-rose-800 dark:text-rose-300";
+            modalResultMessage.textContent = "Lỗi: " + err.message;
+        } finally {
+            modalMergeBtn.disabled = !state.scannedReady;
+            modalMergeBtn.innerHTML = `<i data-lucide="cloud-upload" class="w-4 h-4"></i><span>Upload ảnh &amp; Ghép vào bài viết</span>`;
+            if (window.lucide) window.lucide.createIcons();
+        }
+    }
+
+    // Event bindings
+    testBtn.addEventListener("click", testConnection);
+    searchBtn.addEventListener("click", () => loadPosts(1));
+    refreshBtn.addEventListener("click", () => loadPosts(state.page));
+    statusFilter.addEventListener("change", () => loadPosts(1));
+    searchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") loadPosts(1);
+    });
+    prevBtn.addEventListener("click", () => {
+        if (state.page > 1) loadPosts(state.page - 1);
+    });
+    nextBtn.addEventListener("click", () => {
+        if (state.page < state.totalPages) loadPosts(state.page + 1);
+    });
+
+    modalCloseBtn.addEventListener("click", closeModal);
+    modalCancelBtn.addEventListener("click", closeModal);
+    modalBrowseBtn.addEventListener("click", browseFolder);
+    modalScanBtn.addEventListener("click", scanFolder);
+    modalMergeBtn.addEventListener("click", mergePost);
+    modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeModal();
+    });
+
+    // Initial load
+    loadPosts(1);
+});
+</script>
+{% endblock %}

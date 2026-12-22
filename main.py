@@ -36,6 +36,7 @@ from app.tools.pdf_to_md import router as pdf_to_md_router
 from app.tools.slufy import router as slufy_router
 from app.tools.srt_translator import router as srt_translator_router
 from app.tools.text_counter import router as text_counter_router
+from app.tools.wordpress import router as wordpress_router
 from app.tools.xlsx_translator import router as xlsx_translator_router
 
 
@@ -135,6 +136,9 @@ def create_app() -> FastAPI:
 
     # Register PDF to Markdown's router.
     app.include_router(pdf_to_md_router, prefix="/tools", tags=["pdf-to-md"])
+
+    # Register WordPress Manager's router.
+    app.include_router(wordpress_router, prefix="/tools", tags=["wordpress"])
 
     # Global settings screen (homepage text + per-tool options, e.g. SRT prompt).
     app.include_router(settings_router, tags=["settings"])

@@ -7,6 +7,7 @@
 import os
 import socket
 import subprocess
+import sys
 import time
 import webbrowser
 
@@ -34,6 +35,15 @@ def port_open() -> bool:
 
 
 def main() -> None:
+    if "--open-when-ready" in sys.argv:
+        for _ in range(80):
+            if port_open():
+                print(f"\n[OK]   Service running on port {PORT} -> {URL}\n", flush=True)
+                webbrowser.open(URL)
+                return
+            time.sleep(0.25)
+        return
+
     if not port_open():
         # Start the server detached so it keeps running after this script exits.
         log_dir = os.path.join(ROOT, "logs")

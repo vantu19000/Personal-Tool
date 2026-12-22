@@ -75,6 +75,18 @@
                         <input type="number" id="{{ block.id }}_{{ f.key }}" name="{{ block.id }}.{{ f.key }}"
                                value="{{ current }}" placeholder="{{ field_placeholder }}"
                                class="w-full rounded-xl border border-slate-200 dark:border-slate-700/80 px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50/60 dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition">
+                        {% elif f.kind == "password" %}
+                        <div class="relative">
+                            <input type="password" id="{{ block.id }}_{{ f.key }}" name="{{ block.id }}.{{ f.key }}"
+                                   value="{{ current }}" placeholder="{{ field_placeholder }}" autocomplete="off"
+                                   class="w-full rounded-xl border border-slate-200 dark:border-slate-700/80 pl-3.5 pr-10 py-2.5 text-xs sm:text-sm bg-slate-50/60 dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition">
+                            <button type="button"
+                                    onclick="const inp = document.getElementById('{{ block.id }}_{{ f.key }}'); inp.type = inp.type === 'password' ? 'text' : 'password';"
+                                    class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition"
+                                    title="Hiện / Ẩn">
+                                <i data-lucide="eye" class="w-4 h-4"></i>
+                            </button>
+                        </div>
                         {% else %}
                         <input type="text" id="{{ block.id }}_{{ f.key }}" name="{{ block.id }}.{{ f.key }}"
                                value="{{ current }}" placeholder="{{ field_placeholder }}"

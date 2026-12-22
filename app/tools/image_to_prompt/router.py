@@ -25,6 +25,24 @@ from app.tools.image_to_prompt import services
 router = APIRouter()
 
 
+def _get_provider_and_deepseek_defaults() -> tuple[str, str, str]:
+    """Retrieve default provider and DeepSeek API credentials from settings_store or env."""
+    sys_block = settings_store.get_block("system")
+    block = settings_store.get_block("image_to_prompt")
+    provider = (block.get("default_provider") or services.DEFAULT_PROVIDER).strip().lower()
+    deepseek_api_key = (
+        sys_block.get("deepseek_api_key")
+        or block.get("deepseek_api_key")
+        or os.getenv("DEEPSEEK_API_KEY", "")
+    )
+    deepseek_base_url = (
+        sys_block.get("deepseek_base_url")
+        or block.get("deepseek_base_url")
+        or os.getenv("DEEPSEEK_BASE_URL", services.DEFAULT_DEEPSEEK_BASE_URL)
+    )
+    return provider, deepseek_api_key, deepseek_base_url
+
+
 def _get_configured_defaults():
     """Retrieve default settings if configured in settings_store, else fall back to service defaults."""
     sys_block = settings_store.get_block("system")
@@ -85,6 +103,8 @@ async def image_to_prompt_page(request: Request):
         default_seo_keywords,
     ) = _get_configured_defaults()
 
+    default_provider, default_deepseek_key, _ = _get_provider_and_deepseek_defaults()
+
     try:
         from app.prompt_templates.services import prompt_template_repo
         prompt_templates = await prompt_template_repo.get_all_templates()
@@ -96,6 +116,10 @@ async def image_to_prompt_page(request: Request):
         "tools/image_to_prompt.html",
         {
             "active_tool": "image-to-prompt",
+            "default_provider": default_provider,
+            "deepseek_configured": bool(default_deepseek_key and default_deepseek_key.strip()),
+            "providers": services.SUPPORTED_PROVIDERS,
+            "deepseek_models": services.SUPPORTED_DEEPSEEK_MODELS,
             "default_model": default_model,
             "default_prompt": default_prompt,
             "system_default_prompt": services.DEFAULT_SYSTEM_PROMPT,
@@ -187,6 +211,7 @@ async def image_to_prompt_scan(
 async def image_to_prompt_single(
     file: UploadFile = File(..., description="File hình ảnh cần tạo prompt"),
     reference_face: Optional[UploadFile] = File(None, description="Ảnh mặt tham chiếu (tùy chọn)"),
+    provider: str = Form(""),
     model: str = Form(services.DEFAULT_MODEL),
     prompt: str = Form(""),
     language: str = Form("en"),
@@ -227,6 +252,8 @@ async def image_to_prompt_single(
         def_seo_keywords,
     ) = _get_configured_defaults()
 
+    def_provider, def_deepseek_key, def_deepseek_url = _get_provider_and_deepseek_defaults()
+    effective_provider = provider.strip().lower() or def_provider
     effective_api_key = openai_api_key.strip() or def_openai_key
     effective_base_url = openai_base_url.strip() or def_openai_url
     effective_img_model = image_model.strip() or def_img_model
@@ -235,6 +262,9 @@ async def image_to_prompt_single(
     effective_seo_keywords = seo_keywords.strip() or def_seo_keywords
 
     config = services.PromptConfig(
+        provider=effective_provider,
+        deepseek_api_key=def_deepseek_key,
+        deepseek_base_url=def_deepseek_url,
         model=model.strip() or def_model,
         prompt=prompt.strip() or default_prompt,
         language=language.strip() or default_language,
@@ -315,6 +345,7 @@ async def image_to_prompt_single(
 @router.post("/tools/image-to-prompt/save-defaults", name="image-to-prompt-save-defaults")
 @router.post("/image-to-prompt/save-defaults", name="image-to-prompt-save-defaults-direct")
 async def image_to_prompt_save_defaults(
+    provider: str = Form(services.DEFAULT_PROVIDER),
     model: str = Form("qwen3.8:latest"),
     language: str = Form("pt-BR"),
     prompt: str = Form(""),
@@ -334,6 +365,7 @@ async def image_to_prompt_save_defaults(
         sys_block = settings_store.get_block("system")
         blocks_to_save: dict[str, dict] = {
             "image_to_prompt": {
+                "default_provider": provider.strip().lower() or services.DEFAULT_PROVIDER,
                 "default_model": model.strip() or services.DEFAULT_MODEL,
                 "default_language": language.strip() or "pt-BR",
                 "system_prompt": prompt.strip() or services.DEFAULT_SYSTEM_PROMPT,
@@ -393,6 +425,7 @@ async def image_to_prompt_rename(
 async def image_to_prompt_process(
     folder: str = Form(..., description="Thư mục chứa ảnh"),
     reference_face: Optional[UploadFile] = File(None, description="Ảnh mặt tham chiếu áp dụng cho cả thư mục (tùy chọn)"),
+    provider: str = Form(""),
     model: str = Form(services.DEFAULT_MODEL),
     prompt: str = Form(""),
     language: str = Form("pt-BR"),
@@ -446,6 +479,8 @@ async def image_to_prompt_process(
         def_seo_keywords,
     ) = _get_configured_defaults()
 
+    def_provider, def_deepseek_key, def_deepseek_url = _get_provider_and_deepseek_defaults()
+    effective_provider = provider.strip().lower() or def_provider
     effective_api_key = openai_api_key.strip() or def_openai_key
     effective_base_url = openai_base_url.strip() or def_openai_url
     effective_img_model = image_model.strip() or def_img_model
@@ -454,6 +489,9 @@ async def image_to_prompt_process(
     effective_seo_keywords = seo_keywords.strip() or def_seo_keywords
 
     config = services.PromptConfig(
+        provider=effective_provider,
+        deepseek_api_key=def_deepseek_key,
+        deepseek_base_url=def_deepseek_url,
         model=model.strip() or def_model,
         prompt=prompt.strip() or default_prompt,
         language=language.strip() or default_language,
@@ -508,6 +546,7 @@ async def image_to_prompt_process(
 
         ok = skipped = failed = 0
         last_error = None
+        article_items: list[dict] = []
 
         for index, img_path in enumerate(current_files):
             # Signal image processing started (Step 2 & optional Step 3)
@@ -524,6 +563,10 @@ async def image_to_prompt_process(
             result = await services.process_image_file(img_path, config)
             st = result.get("status")
 
+            article_item = services.article_item_from_result(result, folder_path)
+            if article_item:
+                article_items.append(article_item)
+
             if st == "ok":
                 ok += 1
                 yield line({"type": "file_done", "index": index + 1, "total": total, **result})
@@ -535,8 +578,19 @@ async def image_to_prompt_process(
                 last_error = result.get("error")
                 yield line({"type": "file_error", "index": index + 1, "total": total, **result})
 
+        article_path = None
+        article_error = None
+        try:
+            written = services.write_article_file(article_items, folder_path)
+            article_path = str(written) if written else None
+        except Exception as a_err:
+            article_error = f"Không thể ghi file article: {a_err}"
+
         yield line({
             "type": "done",
+            "article_file": article_path,
+            "article_count": len(article_items),
+            "article_error": article_error,
             "total": total,
             "ok": ok,
             "skipped": skipped,

@@ -135,6 +135,11 @@
       "desc": "Compute file or text hashes (MD5, SHA1, SHA256, and more)",
       "badge": "Text"
     },
+    "wordpress": {
+      "name": "WordPress Manager",
+      "desc": "Browse WordPress API posts, upload local images, replace links, and merge HTML into existing posts",
+      "badge": "✦ WordPress"
+    },
     "text-counter": {
       "name": "Text Counter",
       "desc": "Count characters, words, and lines in real-time",
@@ -171,6 +176,16 @@
             "label": "OpenAI Base URL (System-wide)",
             "placeholder": "https://api.openai.com/v1",
             "help_text": "Shared OpenAI endpoint URL across all tools (defaults to https://api.openai.com/v1)."
+          },
+          "deepseek_api_key": {
+            "label": "DeepSeek API Key (System-wide)",
+            "placeholder": "sk-...",
+            "help_text": "Shared DeepSeek API key across all tools (starts with sk-...)."
+          },
+          "deepseek_base_url": {
+            "label": "DeepSeek Base URL (System-wide)",
+            "placeholder": "https://api.deepseek.com",
+            "help_text": "Shared DeepSeek endpoint URL across all tools (defaults to https://api.deepseek.com)."
           }
         }
       },

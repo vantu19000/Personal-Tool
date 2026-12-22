@@ -112,9 +112,27 @@
             </div>
         </div>
 
-        <!-- Row 1: Model, Language & Preset -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <!-- 1. Model Ollama Vision -->
+        <!-- Row 1: Provider, Model, Language & Preset -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- 0. AI Provider (Ollama / DeepSeek) -->
+            <div>
+                <label for="batch-provider" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Nguồn AI tạo Prompt (API)
+                </label>
+                <div class="relative">
+                    <select id="batch-provider"
+                            class="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs bg-slate-50/60 dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/20 focus:border-fuchsia-500 transition font-semibold">
+                        {% for p_val, p_label in providers %}
+                        <option value="{{ p_val }}" {% if default_provider == p_val %}selected{% endif %}>{{ p_label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-400">
+                    Chọn gọi qua <strong>Ollama</strong> (local) hoặc <strong>DeepSeek API</strong>.
+                </p>
+            </div>
+
+            <!-- 1. Model Vision / Chat -->
             <div>
                 <label for="batch-model" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     {{ t('image_to_prompt.model_label') }}
@@ -161,6 +179,26 @@
                 </select>
                 <p class="mt-1 text-[11px] text-slate-400">{{ t('image_to_prompt.preset_hint') }}</p>
             </div>
+        </div>
+
+        <!-- DeepSeek API Info Banner (shown when provider == deepseek) -->
+        <div id="deepseek-info-banner" class="{% if default_provider != 'deepseek' %}hidden{% endif %} flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 bg-indigo-50/70 dark:bg-indigo-950/30 rounded-xl px-3.5 py-2.5 border border-indigo-200/80 dark:border-indigo-800/60">
+            <div class="flex items-center gap-2">
+                <i data-lucide="key-round" class="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 flex-shrink-0"></i>
+                <span>
+                    DeepSeek API Key &amp; Base URL được tự động lấy từ Cấu hình hệ thống
+                    (<code class="font-mono">app/data/settings.json</code> / <code class="font-mono">.env</code>):
+                    {% if deepseek_configured %}
+                    <strong class="text-emerald-600 dark:text-emerald-400">Đã cấu hình Key</strong>.
+                    {% else %}
+                    <strong class="text-amber-600 dark:text-amber-400">Chưa có Key — vui lòng thêm vào config</strong>.
+                    {% endif %}
+                </span>
+            </div>
+            <a href="/settings" target="_blank" class="text-indigo-600 dark:text-indigo-400 hover:underline font-medium flex items-center gap-1 ml-2 flex-shrink-0">
+                <span>Mở Cài đặt</span>
+                <i data-lucide="external-link" class="w-3 h-3"></i>
+            </a>
         </div>
 
         <!-- Row 2: Aspect Ratio Settings -->
@@ -787,9 +825,102 @@
         }
     }
 
-    // State management for Ollama connectivity
+    // State management for Ollama connectivity & Provider selection
     let isOllamaOnline = false;
+    let ollamaModelsCache = [];
+    let lastOllamaModel = "{{ default_model }}";
     const defaultModelFallback = "{{ default_model }}";
+    const deepseekModels = {{ deepseek_models|tojson }};
+
+    function populateOllamaModels(models, targetDefault) {
+        const modelSelect = document.getElementById("batch-model");
+        if (!modelSelect) return;
+
+        modelSelect.innerHTML = "";
+        let selected = false;
+        const effectiveDefault = targetDefault || lastOllamaModel || defaultModelFallback;
+
+        for (const name of models) {
+            const opt = document.createElement("option");
+            opt.value = name;
+            opt.textContent = name;
+            modelSelect.appendChild(opt);
+        }
+
+        const matchedModel = models.find(m =>
+            m === effectiveDefault ||
+            m.toLowerCase() === effectiveDefault.toLowerCase() ||
+            m.toLowerCase().startsWith(effectiveDefault.toLowerCase().replace(":latest", "")) ||
+            (effectiveDefault.toLowerCase().includes("qwen") && m.toLowerCase().includes("qwen3.8")) ||
+            (effectiveDefault.toLowerCase().includes("qween") && m.toLowerCase().includes("qwen3.8"))
+        );
+
+        if (matchedModel) {
+            modelSelect.value = matchedModel;
+            selected = true;
+        } else if (models.includes(effectiveDefault)) {
+            modelSelect.value = effectiveDefault;
+            selected = true;
+        } else {
+            const visionModel = models.find(m => m.toLowerCase().includes("qwen") || m.toLowerCase().includes("vision") || m.toLowerCase().includes("llava"));
+            if (visionModel) {
+                modelSelect.value = visionModel;
+                selected = true;
+            } else if (models.length > 0) {
+                modelSelect.value = models[0];
+                selected = true;
+            }
+        }
+
+        if (!selected && !models.includes(effectiveDefault)) {
+            const opt = document.createElement("option");
+            opt.value = effectiveDefault;
+            opt.textContent = models.length > 0 ? `${effectiveDefault} ${I18N.not_downloaded}` : effectiveDefault;
+            opt.selected = true;
+            modelSelect.appendChild(opt);
+        }
+    }
+
+    function syncProviderUI() {
+        const providerSelect = document.getElementById("batch-provider");
+        const modelSelect = document.getElementById("batch-model");
+        const banner = document.getElementById("ollama-offline-banner");
+        const noticeBatch = document.getElementById("ollama-notice-batch");
+        const dsBanner = document.getElementById("deepseek-info-banner");
+        if (!providerSelect || !modelSelect) return;
+
+        const provider = providerSelect.value;
+        if (provider === "deepseek") {
+            if (modelSelect.value && !modelSelect.value.startsWith("deepseek")) {
+                lastOllamaModel = modelSelect.value;
+            }
+            if (banner) banner.classList.add("hidden");
+            if (noticeBatch) noticeBatch.classList.add("hidden");
+            if (dsBanner) dsBanner.classList.remove("hidden");
+
+            const prevVal = modelSelect.value;
+            modelSelect.innerHTML = "";
+            for (const [mVal, mLabel] of deepseekModels) {
+                const opt = document.createElement("option");
+                opt.value = mVal;
+                opt.textContent = mLabel;
+                modelSelect.appendChild(opt);
+            }
+            if (prevVal && prevVal.startsWith("deepseek")) {
+                modelSelect.value = prevVal;
+            } else if (defaultModelFallback && defaultModelFallback.startsWith("deepseek")) {
+                modelSelect.value = defaultModelFallback;
+            }
+        } else {
+            if (dsBanner) dsBanner.classList.add("hidden");
+            if (!isOllamaOnline) {
+                if (banner) banner.classList.remove("hidden");
+                if (noticeBatch) noticeBatch.classList.remove("hidden");
+            }
+            populateOllamaModels(ollamaModelsCache, lastOllamaModel);
+        }
+        if (window.lucide) window.lucide.createIcons();
+    }
 
     const promptPresets = {
         detailed: {{ default_prompt|tojson }},
@@ -815,6 +946,7 @@
 
             if (data.online && Array.isArray(data.models)) {
                 isOllamaOnline = true;
+                ollamaModelsCache = data.models;
                 if (banner) banner.classList.add("hidden");
                 if (noticeBatch) noticeBatch.classList.add("hidden");
 
@@ -824,60 +956,21 @@
                     statusPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-subtle-pulse"></span><span>${countText}</span>`;
                 }
 
-                // Populate model dropdown
-                if (modelSelect) {
-                    modelSelect.innerHTML = "";
-                    const targetDefault = data.default || defaultModelFallback;
-                    let selected = false;
-
-                    for (const name of data.models) {
-                        const opt = document.createElement("option");
-                        opt.value = name;
-                        opt.textContent = name;
-                        modelSelect.appendChild(opt);
-                    }
-
-                    // Check if target default or any qwen/vision model is available
-                    const matchedModel = data.models.find(m => 
-                        m === targetDefault || 
-                        m.toLowerCase() === targetDefault.toLowerCase() ||
-                        m.toLowerCase().startsWith(targetDefault.toLowerCase().replace(":latest", "")) ||
-                        (targetDefault.toLowerCase().includes("qwen") && m.toLowerCase().includes("qwen3.8")) ||
-                        (targetDefault.toLowerCase().includes("qween") && m.toLowerCase().includes("qwen3.8"))
-                    );
-
-                    if (matchedModel) {
-                        modelSelect.value = matchedModel;
-                        selected = true;
-                    } else if (data.models.includes(targetDefault)) {
-                        modelSelect.value = targetDefault;
-                        selected = true;
-                    } else {
-                        const visionModel = data.models.find(m => m.toLowerCase().includes("qwen") || m.toLowerCase().includes("vision") || m.toLowerCase().includes("llava"));
-                        if (visionModel) {
-                            modelSelect.value = visionModel;
-                            selected = true;
-                        } else if (data.models.length > 0) {
-                            modelSelect.value = data.models[0];
-                            selected = true;
-                        }
-                    }
-
-                    if (!selected && !data.models.includes(targetDefault)) {
-                        const opt = document.createElement("option");
-                        opt.value = targetDefault;
-                        opt.textContent = `${targetDefault} ${I18N.not_downloaded}`;
-                        opt.selected = true;
-                        modelSelect.appendChild(opt);
-                    }
+                // Populate model dropdown only if Ollama is the active provider
+                const providerSelect = document.getElementById("batch-provider");
+                if (!providerSelect || providerSelect.value === "ollama") {
+                    populateOllamaModels(data.models, data.default || defaultModelFallback);
                 }
             } else {
                 throw new Error("Ollama offline");
             }
         } catch (err) {
             isOllamaOnline = false;
-            if (banner) banner.classList.remove("hidden");
-            if (noticeBatch) noticeBatch.classList.remove("hidden");
+            const providerSelect = document.getElementById("batch-provider");
+            if (!providerSelect || providerSelect.value === "ollama") {
+                if (banner) banner.classList.remove("hidden");
+                if (noticeBatch) noticeBatch.classList.remove("hidden");
+            }
 
             if (statusPill) {
                 statusPill.className = "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60";
@@ -892,6 +985,24 @@
 
     // Tabs switching
     document.addEventListener("DOMContentLoaded", () => {
+        const providerSelect = document.getElementById("batch-provider");
+        if (providerSelect) {
+            const PROVIDER_STORAGE_KEY = "image_to_prompt_provider";
+            try {
+                const savedProvider = localStorage.getItem(PROVIDER_STORAGE_KEY);
+                if (savedProvider && [...providerSelect.options].some(o => o.value === savedProvider)) {
+                    providerSelect.value = savedProvider;
+                }
+            } catch (_) {}
+
+            providerSelect.addEventListener("change", () => {
+                try { localStorage.setItem(PROVIDER_STORAGE_KEY, providerSelect.value); } catch (_) {}
+                syncProviderUI();
+            });
+            if (providerSelect.value === "deepseek") {
+                syncProviderUI();
+            }
+        }
         checkOllamaConnection();
 
         const recheckBtn = document.getElementById("ollama-recheck-btn");
@@ -1086,16 +1197,54 @@
             });
         }
 
-        // Toggle OpenAI Image Generation Options
+        // Toggle & persist OpenAI Image Generation Options
         const genImgToggle = document.getElementById("generate-image-toggle");
         const genImgOptions = document.getElementById("generate-image-options");
+        const STORAGE_KEY_GEN_IMG = "image_to_prompt_generate_image";
+        const STORAGE_KEY_IMG_MODEL = "image_to_prompt_image_model";
+        const STORAGE_KEY_IMG_QUALITY = "image_to_prompt_image_quality";
+
         if (genImgToggle && genImgOptions) {
-            genImgToggle.addEventListener("change", () => {
-                if (genImgToggle.checked) {
-                    genImgOptions.classList.remove("hidden");
-                } else {
-                    genImgOptions.classList.add("hidden");
+            const syncGenImgOptions = () => {
+                genImgOptions.classList.toggle("hidden", !genImgToggle.checked);
+            };
+            try {
+                const savedGenImg = localStorage.getItem(STORAGE_KEY_GEN_IMG);
+                if (savedGenImg === "true" || savedGenImg === "false") {
+                    genImgToggle.checked = savedGenImg === "true";
                 }
+            } catch (_) {}
+            syncGenImgOptions();
+
+            genImgToggle.addEventListener("change", () => {
+                syncGenImgOptions();
+                try { localStorage.setItem(STORAGE_KEY_GEN_IMG, genImgToggle.checked ? "true" : "false"); } catch (_) {}
+            });
+        }
+
+        const imgModelSelect = document.getElementById("image-model");
+        if (imgModelSelect) {
+            try {
+                const savedModel = localStorage.getItem(STORAGE_KEY_IMG_MODEL);
+                if (savedModel && [...imgModelSelect.options].some(o => o.value === savedModel)) {
+                    imgModelSelect.value = savedModel;
+                }
+            } catch (_) {}
+            imgModelSelect.addEventListener("change", () => {
+                try { localStorage.setItem(STORAGE_KEY_IMG_MODEL, imgModelSelect.value); } catch (_) {}
+            });
+        }
+
+        const imgQualitySelect = document.getElementById("image-quality");
+        if (imgQualitySelect) {
+            try {
+                const savedQuality = localStorage.getItem(STORAGE_KEY_IMG_QUALITY);
+                if (savedQuality && [...imgQualitySelect.options].some(o => o.value === savedQuality)) {
+                    imgQualitySelect.value = savedQuality;
+                }
+            } catch (_) {}
+            imgQualitySelect.addEventListener("change", () => {
+                try { localStorage.setItem(STORAGE_KEY_IMG_QUALITY, imgQualitySelect.value); } catch (_) {}
             });
         }
 
@@ -1109,6 +1258,8 @@
                 saveDefaultsBtn.innerHTML = `<svg class="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg><span>Đang lưu...</span>`;
 
                 const formData = new FormData();
+                const providerEl = document.getElementById("batch-provider");
+                if (providerEl) formData.append("provider", providerEl.value);
                 formData.append("model", document.getElementById("batch-model").value);
                 formData.append("language", document.getElementById("batch-language").value);
                 formData.append("prompt", document.getElementById("batch-prompt").value);
@@ -1546,7 +1697,9 @@
         form.addEventListener("submit", async (e) => {
             e.preventDefault();
 
-            if (!isOllamaOnline) {
+            const providerSelect = document.getElementById("batch-provider");
+            const currentProvider = providerSelect ? providerSelect.value : "ollama";
+            if (currentProvider === "ollama" && !isOllamaOnline) {
                 if (!confirm(I18N.ollama_offline_confirm)) {
                     return;
                 }
@@ -1565,6 +1718,7 @@
 
             const formData = new FormData();
             formData.append("folder", folder);
+            formData.append("provider", currentProvider);
             formData.append("model", modelSelect.value);
             formData.append("prompt", promptInput.value);
             if (languageSelect) formData.append("language", languageSelect.value);
@@ -1668,6 +1822,17 @@
                             }
                             finalStatus.className = "text-xs sm:text-sm font-semibold p-4 rounded-xl bg-rose-50 text-rose-900 dark:bg-rose-950/70 dark:text-rose-200 border-2 border-rose-500 shadow-xs";
                             finalStatus.innerHTML = I18N.done_with_errors.replace('{failed}', event.failed).replace('{ok}', event.ok).replace('{skipped}', event.skipped);
+                        }
+                        if (event.article_file || event.article_error) {
+                            const articleInfo = document.createElement("div");
+                            articleInfo.className = "mt-2 text-xs font-medium";
+                            if (event.article_file) {
+                                articleInfo.innerHTML = `📝 Đã tạo file article WordPress (${event.article_count} mục): <code class="font-mono break-all"></code>`;
+                                articleInfo.querySelector("code").textContent = event.article_file;
+                            } else {
+                                articleInfo.textContent = `⚠ ${event.article_error}`;
+                            }
+                            finalStatus.appendChild(articleInfo);
                         }
                         break;
                     }
@@ -1800,7 +1965,9 @@
                 return;
             }
 
-            if (!isOllamaOnline) {
+            const providerSelect = document.getElementById("batch-provider");
+            const currentProvider = providerSelect ? providerSelect.value : "ollama";
+            if (currentProvider === "ollama" && !isOllamaOnline) {
                 if (!confirm(I18N.ollama_offline_confirm)) return;
             }
 
@@ -1817,6 +1984,7 @@
 
             const formData = new FormData();
             formData.append("file", file);
+            formData.append("provider", currentProvider);
             formData.append("model", modelSelect.value);
             formData.append("prompt", promptInput.value);
             if (languageSelect) formData.append("language", languageSelect.value);

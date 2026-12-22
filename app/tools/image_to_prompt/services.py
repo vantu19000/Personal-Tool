@@ -23,6 +23,19 @@ DEFAULT_CHARACTER_DESC = ""
 DEFAULT_ASPECT_RATIO_MODE = "none"
 DEFAULT_TARGET_ASPECT_RATIO = "4:5"
 
+# AI Provider configuration for Image-to-Prompt
+SUPPORTED_PROVIDERS = [
+    ("ollama", "Ollama (Local Vision)"),
+    ("deepseek", "DeepSeek API"),
+]
+DEFAULT_PROVIDER = "ollama"
+DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+DEFAULT_DEEPSEEK_MODEL = "deepseek-chat"
+SUPPORTED_DEEPSEEK_MODELS = [
+    ("deepseek-chat", "deepseek-chat (Mặc định)"),
+    ("deepseek-reasoner", "deepseek-reasoner"),
+]
+
 # OpenAI Image Generation configuration
 SUPPORTED_IMAGE_MODELS = [
     ("gpt-image-2.5-flare", "gpt-image-2.5-flare (Mặc định)"),
@@ -175,6 +188,10 @@ class PromptConfig:
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     overwrite: bool = False
     reference_face_bytes: Optional[bytes] = None
+    # Provider options ("ollama" | "deepseek")
+    provider: str = DEFAULT_PROVIDER
+    deepseek_api_key: str = ""
+    deepseek_base_url: str = DEFAULT_DEEPSEEK_BASE_URL
     # OpenAI Image Generation options
     generate_image: bool = False
     image_model: str = DEFAULT_IMAGE_MODEL
@@ -488,7 +505,7 @@ def clean_extracted_prompt_body(prompt: str) -> str:
     ).strip()
     # Strip redundant repeated 'Prompt:' or 'PHẦN 1: PROMPT' label at start if present
     p = re.sub(
-        r"^(?:#{1,6}\s*)?(?:\*\*)?(?:(?:PHẦN|PART)\s*\d*\s*[:：\-\.]*\s*)?(?:MAIN\s*PROMPT|Image\s*Prompt|Prompt|Nội\s*dung\s*prompt)\s*[:：\-]*(?:\*\*)?\s*",
+        r"^(?:#{1,6}\s*)?(?:\*\*)?(?:(?:PHẦN|PART)\s*\d*\s*[:：\-\.]*\s*)?(?:MAIN\s*PROMPT|Image\s*Prompt|Prompt|Nội\s*dung\s*prompt)\s*(?:[:：\-]+|(?=\s*\n|$))(?:\*\*)?\s*",
         "",
         p,
         flags=re.IGNORECASE,
@@ -638,13 +655,20 @@ def parse_title_and_prompt(text: str) -> dict[str, str]:
     if not cleaned:
         return {"title": "", "slug": "", "prompt": ""}
 
-    # 1. Try JSON parsing
+    # 1. Try JSON parsing (supports {"names": [...], "prompt": "..."} as well as title/titles/name)
     json_match = re.search(r"\{[\s\S]*\}", cleaned)
     if json_match:
         try:
             data = json.loads(json_match.group(0))
             if isinstance(data, dict):
-                title = data.get("title") or data.get("titles") or data.get("name") or data.get("tieu_de") or ""
+                title = (
+                    data.get("names")
+                    or data.get("title")
+                    or data.get("titles")
+                    or data.get("name")
+                    or data.get("tieu_de")
+                    or ""
+                )
                 if isinstance(title, list):
                     title_str = "\n".join(str(t).strip() for t in title if str(t).strip())
                 else:
@@ -815,11 +839,108 @@ async def resolve_model_name(requested_model: str, base_url: str = DEFAULT_OLLAM
     return requested_model
 
 
+def _detect_image_mime(image_bytes: bytes) -> str:
+    """Detect basic MIME type from image magic bytes."""
+    if image_bytes.startswith(b"\x89PNG"):
+        return "image/png"
+    if image_bytes.startswith(b"RIFF") and b"WEBP" in image_bytes[:16]:
+        return "image/webp"
+    if image_bytes.startswith(b"GIF8"):
+        return "image/gif"
+    return "image/jpeg"
+
+
+async def _call_deepseek_api(
+    *,
+    final_prompt: str,
+    b64_img: str,
+    mime: str,
+    model: str,
+    api_key: str,
+    base_url: str,
+    temperature: float,
+    timeout_seconds: float,
+) -> str:
+    """Call DeepSeek Chat Completions API (OpenAI-compatible) and return raw message content."""
+    clean_key = (api_key or os.getenv("DEEPSEEK_API_KEY", "")).strip()
+    if not clean_key:
+        raise ImageToPromptError(
+            "Chưa cung cấp DeepSeek API Key. Vui lòng thêm deepseek_api_key vào app/data/settings.json, /settings hoặc biến môi trường DEEPSEEK_API_KEY."
+        )
+
+    clean_base = (base_url or os.getenv("DEEPSEEK_BASE_URL", DEFAULT_DEEPSEEK_BASE_URL)).strip().rstrip("/")
+    url = f"{clean_base}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {clean_key}",
+        "Content-Type": "application/json",
+    }
+
+    model_name = (model or DEFAULT_DEEPSEEK_MODEL).strip()
+    if ":" in model_name and not model_name.startswith("deepseek"):
+        model_name = DEFAULT_DEEPSEEK_MODEL
+
+    content_parts: list[dict[str, Any]] = [
+        {"type": "text", "text": final_prompt},
+        {
+            "type": "image_url",
+            "image_url": {"url": f"data:{mime};base64,{b64_img}"},
+        },
+    ]
+    payload: dict[str, Any] = {
+        "model": model_name,
+        "messages": [
+            {
+                "role": "user",
+                "content": content_parts,
+            }
+        ],
+        "temperature": temperature,
+        "stream": False,
+    }
+    if "json" in final_prompt.lower():
+        payload["response_format"] = {"type": "json_object"}
+
+    timeout = aiohttp.ClientTimeout(total=timeout_seconds, connect=30.0)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(url, headers=headers, json=payload) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    choices = data.get("choices") or []
+                    content = ""
+                    if choices and isinstance(choices[0], dict):
+                        content = (choices[0].get("message") or {}).get("content") or ""
+                    if content.strip():
+                        return content
+                    raise ImageToPromptError("DeepSeek API trả về nội dung rỗng.")
+
+                err_text = await resp.text()
+                try:
+                    err_json = json.loads(err_text)
+                    err_msg = (
+                        (err_json.get("error") or {}).get("message")
+                        if isinstance(err_json.get("error"), dict)
+                        else err_json.get("error") or err_json.get("message")
+                    ) or err_text
+                except Exception:
+                    err_msg = err_text
+                raise ImageToPromptError(f"DeepSeek API Error ({resp.status}): {err_msg}")
+    except aiohttp.ClientConnectorError as exc:
+        raise ImageToPromptError(f"Không thể kết nối tới DeepSeek API tại {clean_base}: {exc}") from exc
+    except asyncio.TimeoutError:
+        mins = int(timeout_seconds // 60)
+        raise ImageToPromptError(f"Hết thời gian chờ phản hồi từ DeepSeek API ({int(timeout_seconds)}s ~ {mins} phút).")
+    except ImageToPromptError:
+        raise
+    except Exception as exc:
+        raise ImageToPromptError(f"Lỗi gọi DeepSeek API: {exc}") from exc
+
+
 async def generate_prompt_for_image_bytes(
     image_bytes: bytes,
     config: PromptConfig,
 ) -> dict[str, Any]:
-    """Send image bytes (base64) to Ollama and return dict with 'title', 'prompt', 'aspect_ratio', 'width', 'height'."""
+    """Send image bytes (base64) to Ollama or DeepSeek and return dict with 'title', 'slug', 'prompt', 'aspect_ratio', 'width', 'height'."""
     if not image_bytes:
         raise ImageToPromptError("Dữ liệu ảnh trống.")
 
@@ -832,7 +953,7 @@ async def generate_prompt_for_image_bytes(
     else:
         aspect_ratio = detected_ar
 
-    model_to_use = await resolve_model_name(config.model, config.base_url)
+    provider = (config.provider or DEFAULT_PROVIDER).strip().lower()
     base_prompt = prepare_prompt(
         prompt=config.prompt,
         language=config.language,
@@ -848,36 +969,6 @@ async def generate_prompt_for_image_bytes(
     images_payload = [b64_img]
 
     final_prompt = base_prompt
-    # if config.reference_face_bytes:
-    #     b64_ref = base64.b64encode(config.reference_face_bytes).decode("utf-8")
-    #     images_payload.append(b64_ref)
-    #     final_prompt = (
-    #         f"IMPORTANT: You are analyzing TWO images.\n"
-    #         f"- Image 1: Main scene & composition image (defines subject pose, clothing, actions, environment, lighting, and style).\n"
-    #         f"- Image 2: Reference face image (defines the character's face, facial likeness, eyes, nose, lips, facial structure, skin tone, and identity).\n\n"
-    #         f"CRITICAL INSTRUCTION: The character's face in the generated prompt MUST be strictly the person in Image 2 (the uploaded reference face image). "
-    #         f"Do NOT describe the face from Image 1. Instead, describe the face using the exact facial characteristics of Image 2, and explicitly state in the prompt: "
-    #         f"'The character's face is identical to the uploaded reference face image, perfectly matching the facial features, structure, eyes, nose, lips, skin tone, and likeness of the reference photo.'\n\n"
-    #         f"{base_prompt}"
-    #     )
-
-    base = config.base_url.rstrip("/")
-    timeout = aiohttp.ClientTimeout(total=config.timeout_seconds, connect=30.0)
-
-    chat_payload = {
-        "model": model_to_use,
-        "messages": [
-            {
-                "role": "user",
-                "content": final_prompt,
-                "images": images_payload,
-            }
-        ],
-        "stream": False,
-        "options": {
-            "temperature": config.temperature,
-        },
-    }
 
     def _package_result(raw_text: str, raw_ai_text: str = "") -> dict[str, Any]:
         parsed = parse_title_and_prompt(raw_text)
@@ -896,6 +987,42 @@ async def generate_prompt_for_image_bytes(
             "width": w,
             "height": h,
         }
+
+    if provider == "deepseek":
+        mime = _detect_image_mime(image_bytes)
+        ds_content = await _call_deepseek_api(
+            final_prompt=final_prompt,
+            b64_img=b64_img,
+            mime=mime,
+            model=config.model or DEFAULT_DEEPSEEK_MODEL,
+            api_key=config.deepseek_api_key,
+            base_url=config.deepseek_base_url,
+            temperature=config.temperature,
+            timeout_seconds=config.timeout_seconds,
+        )
+        cleaned = clean_extracted_prompt(ds_content)
+        if cleaned:
+            return _package_result(cleaned, raw_ai_text=ds_content.strip())
+        raise ImageToPromptError("DeepSeek API trả về nội dung rỗng.")
+
+    model_to_use = await resolve_model_name(config.model, config.base_url)
+    base = config.base_url.rstrip("/")
+    timeout = aiohttp.ClientTimeout(total=config.timeout_seconds, connect=30.0)
+
+    chat_payload = {
+        "model": model_to_use,
+        "messages": [
+            {
+                "role": "user",
+                "content": final_prompt,
+                "images": images_payload,
+            }
+        ],
+        "stream": False,
+        "options": {
+            "temperature": config.temperature,
+        },
+    }
 
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -1230,6 +1357,70 @@ def save_result_image(
     except Exception:
         target_path.write_bytes(image_bytes)
     return target_path
+
+
+ARTICLE_FILENAME = "article.html"
+
+
+def pick_random_title(title_text: str) -> str:
+    """Pick one random title from a (possibly multiline, numbered) title block."""
+    lines = []
+    for ln in (title_text or "").split("\n"):
+        clean = re.sub(r"^\s*\d+[\.\)\-:,]\s*", "", ln).strip()
+        if clean:
+            lines.append(clean)
+    return random.choice(lines) if lines else ""
+
+
+def build_article_html(items: list[dict[str, Any]]) -> str:
+    """Build a WordPress (Gutenberg) article: for each item -> h2 title, image block, code block with prompt.
+
+    Each item: {"title": str, "image": str (relative path / filename), "prompt": str}
+    """
+    import html as _html
+
+    blocks: list[str] = []
+    for idx, item in enumerate(items, start=1):
+        title = _html.escape((item.get("title") or f"Ảnh {idx}").strip())
+        image = _html.escape((item.get("image") or "").strip(), quote=True)
+        prompt = _html.escape((item.get("prompt") or "").strip())
+        blocks.append(
+            f"<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">{title}</h2>\n<!-- /wp:heading -->\n\n"
+            f"<!-- wp:image -->\n<figure class=\"wp-block-image\"><img src=\"{image}\" alt=\"{title}\"/></figure>\n<!-- /wp:image -->\n\n"
+            f"<!-- wp:code -->\n<pre class=\"wp-block-code\"><code>{prompt}</code></pre>\n<!-- /wp:code -->"
+        )
+    return "\n\n".join(blocks) + "\n"
+
+
+def article_item_from_result(result: dict[str, Any], root_folder: Path) -> Optional[dict[str, str]]:
+    """Convert a process_image_file result into an article item (None if no prompt)."""
+    prompt = (result.get("prompt") or "").strip()
+    if result.get("status") not in ("ok", "skipped") or not prompt:
+        return None
+
+    img_path_str = result.get("result_image_path") or result.get("file") or ""
+    image_ref = ""
+    if img_path_str:
+        img_path = Path(img_path_str)
+        try:
+            image_ref = img_path.resolve().relative_to(root_folder.resolve()).as_posix()
+        except ValueError:
+            image_ref = img_path.name
+
+    return {
+        "title": pick_random_title(result.get("title", "")),
+        "image": image_ref,
+        "prompt": prompt,
+    }
+
+
+def write_article_file(items: list[dict[str, Any]], folder: Path) -> Optional[Path]:
+    """Write article.html into folder. Returns path or None if no items."""
+    if not items:
+        return None
+    target = Path(folder) / ARTICLE_FILENAME
+    target.write_text(build_article_html(items), encoding="utf-8")
+    return target
 
 
 async def generate_prompt_for_file(

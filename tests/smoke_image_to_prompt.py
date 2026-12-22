@@ -1,4 +1,5 @@
 """Smoke test for the Image to Prompt tool (run with: python tests/smoke_image_to_prompt.py)."""
+import json
 import os
 import shutil
 import sys
@@ -671,6 +672,151 @@ try:
             print(f"   -> OK! Thư mục {item_folder.name}/ được tạo thành công, giữ nguyên {orig_in_sub.name}, prompt {txt_in_sub.name}, và ảnh API đặt tên slug {expected_slug}!")
     finally:
         shutil.rmtree(test_subfolder_dir, ignore_errors=True)
+
+    print("28. Kiểm tra parse JSON định dạng mới {\"names\": [...], \"prompt\": \"...\"}...")
+    new_json_raw = '''```json
+{
+  "names": [
+    "Chân Dung Cô Gái Áo Dài Trắng",
+    "Nét Duyên Dáng Bên Hồ Sen Sớm",
+    "Ánh Nắng Mai Trên Tà Áo Dài",
+    "Vẻ Đẹp Truyền Thống Việt Nam",
+    "Khoảnh Khắc Thanh Xuân Dịu Dàng"
+  ],
+  "prompt": "A serene portrait of a young woman wearing a traditional white Ao Dai beside a lotus pond at sunrise, soft golden lighting, photorealistic, 85mm lens."
+}
+```'''
+    parsed_new_json = parse_title_and_prompt(new_json_raw)
+    name_lines = [ln for ln in parsed_new_json["title"].split("\n") if ln.strip()]
+    assert len(name_lines) == 5, f"Expected 5 names, got: {name_lines}"
+    assert name_lines[0] == "Chân Dung Cô Gái Áo Dài Trắng"
+    assert name_lines[4] == "Khoảnh Khắc Thanh Xuân Dịu Dàng"
+    slug_lines_new = [ln for ln in parsed_new_json["slug"].split("\n") if ln.strip()]
+    assert len(slug_lines_new) == 5
+    assert slug_lines_new[0] == "1. chan-dung-co-gai-ao-dai-trang"
+    assert parsed_new_json["prompt"].startswith("A serene portrait of a young woman")
+    from app.tools.image_to_prompt.services import extract_first_title_slug
+    assert extract_first_title_slug(parsed_new_json["title"], parsed_new_json["slug"]) == "chan-dung-co-gai-ao-dai-trang"
+    print("   -> OK! Đã trích xuất chuẩn xác names (5 tên), slugs và prompt từ JSON mới.")
+
+    print("29. Kiểm tra provider DeepSeek API (Mock API + kiểm tra lỗi thiếu key + cấu hình /settings)...")
+    from app.tools.image_to_prompt.services import generate_prompt_for_image_bytes
+    # 29a. Missing API key raises ImageToPromptError
+    try:
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": ""}, clear=False):
+            asyncio.run(
+                generate_prompt_for_image_bytes(
+                    buf_res.getvalue(),
+                    PromptConfig(provider="deepseek", model="deepseek-chat", deepseek_api_key=""),
+                )
+            )
+        assert False, "Phải báo lỗi khi thiếu DeepSeek API Key"
+    except ImageToPromptError as key_err:
+        assert "DeepSeek API Key" in str(key_err)
+
+    # 29b. DeepSeek provider returns JSON {"names": [...], "prompt": "..."}
+    with patch(
+        "app.tools.image_to_prompt.services._call_deepseek_api",
+        new_callable=AsyncMock,
+    ) as mock_ds:
+        mock_ds.return_value = json.dumps({
+            "names": ["Tên 1", "Tên 2", "Tên 3", "Tên 4", "Tên 5"],
+            "prompt": "Prompt from DeepSeek API",
+        }, ensure_ascii=False)
+        ds_res = asyncio.run(
+            generate_prompt_for_image_bytes(
+                buf_res.getvalue(),
+                PromptConfig(
+                    provider="deepseek",
+                    model="deepseek-chat",
+                    deepseek_api_key="sk-ds-test",
+                    prompt="Return JSON with names and prompt",
+                ),
+            )
+        )
+        assert ds_res["prompt"] == "Prompt from DeepSeek API"
+        assert "Tên 1" in ds_res["title"]
+        assert "Tên 5" in ds_res["title"]
+        assert "1. ten-1" in ds_res["slug"]
+        assert mock_ds.called
+
+    # 29c. UI and /settings contain DeepSeek options & config fields
+    r_ui_ds = client.get("/tools/image-to-prompt")
+    assert r_ui_ds.status_code == 200
+    assert 'id="batch-provider"' in r_ui_ds.text
+    assert 'value="ollama"' in r_ui_ds.text
+    assert 'value="deepseek"' in r_ui_ds.text
+
+    r_set_ds = client.get("/settings")
+    assert r_set_ds.status_code == 200
+    assert "deepseek_api_key" in r_set_ds.text
+    assert "deepseek_base_url" in r_set_ds.text
+    print("   -> OK! Provider DeepSeek API, kiểm tra API key, và giao diện lựa chọn Ollama/DeepSeek hoạt động chuẩn xác.")
+
+    print("30. Kiểm tra endpoint /single nhận provider=deepseek...")
+    with patch(
+        "app.tools.image_to_prompt.services.generate_prompt_for_image_bytes",
+        new_callable=AsyncMock,
+    ) as mock_single_ds:
+        mock_single_ds.return_value = {
+            "title": "Tên 1\nTên 2\nTên 3\nTên 4\nTên 5",
+            "slug": "1. ten-1\n2. ten-2\n3. ten-3\n4. ten-4\n5. ten-5",
+            "prompt": "DeepSeek single prompt",
+            "aspect_ratio": "4:5",
+        }
+        r_single_ds = client.post(
+            "/tools/image-to-prompt/single",
+            files={"file": ("test.jpg", buf_res.getvalue(), "image/jpeg")},
+            data={"provider": "deepseek", "model": "deepseek-chat"},
+        )
+        assert r_single_ds.status_code == 200
+        assert mock_single_ds.call_args.args[1].provider == "deepseek"
+        assert r_single_ds.json()["prompt"] == "DeepSeek single prompt"
+    print("   -> OK! Endpoint /single truyền đúng provider=deepseek.")
+
+    print("31. Kiểm tra tạo file article.html (WordPress) cho cả thư mục batch...")
+    from app.tools.image_to_prompt.services import build_article_html, pick_random_title
+    t_pick = pick_random_title("1. Tên A\n2. Tên B\n3. Tên C")
+    assert t_pick in ("Tên A", "Tên B", "Tên C")
+    html_out = build_article_html([
+        {"title": "Tiêu đề 1", "image": "image-1/tieu-de-1.jpg", "prompt": "Prompt <one> & more"},
+        {"title": "Tiêu đề 2", "image": "image-2/tieu-de-2.jpg", "prompt": "Prompt two"},
+    ])
+    assert html_out.count("<!-- wp:heading -->") == 2
+    assert html_out.count("<!-- wp:code -->") == 2
+    assert 'src="image-1/tieu-de-1.jpg"' in html_out
+    assert "<code>Prompt &lt;one&gt; &amp; more</code>" in html_out
+    assert html_out.index("Tiêu đề 1") < html_out.index("image-1/tieu-de-1.jpg") < html_out.index("Prompt &lt;one&gt;")
+
+    article_dir = Path(tempfile.mkdtemp(prefix="test_article_"))
+    try:
+        (article_dir / "a.jpg").write_bytes(buf_res.getvalue())
+        (article_dir / "b.jpg").write_bytes(buf_res.getvalue())
+        with patch(
+            "app.tools.image_to_prompt.services.generate_prompt_for_image_bytes",
+            new_callable=AsyncMock,
+        ) as mock_art:
+            mock_art.return_value = {
+                "title": "Tên X\nTên Y\nTên Z\nTên W\nTên V",
+                "prompt": "Article prompt body",
+            }
+            r_art = client.post("/tools/image-to-prompt/process", data={
+                "folder": str(article_dir), "auto_rename": "true", "overwrite": "true",
+            })
+            assert r_art.status_code == 200
+            events = [json.loads(l) for l in r_art.text.strip().split("\n") if l.strip()]
+            done_evt = [e for e in events if e["type"] == "done"][0]
+            assert done_evt["article_count"] == 2
+            art_file = article_dir / "article.html"
+            assert art_file.exists() and done_evt["article_file"] == str(art_file)
+            art_text = art_file.read_text(encoding="utf-8")
+            assert art_text.count("<!-- wp:heading -->") == 2
+            assert art_text.count("Article prompt body") == 2
+            assert 'src="image-1/image-1.jpg"' in art_text
+            assert 'src="image-2/image-2.jpg"' in art_text
+    finally:
+        shutil.rmtree(article_dir, ignore_errors=True)
+    print("   -> OK! article.html được tạo với mỗi ảnh 1 mục: tiêu đề random, ảnh, prompt trong wp:code.")
 
 finally:
     shutil.rmtree(temp_dir, ignore_errors=True)
