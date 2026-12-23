@@ -782,7 +782,8 @@ try:
         {"title": "Tiêu đề 1", "image": "image-1/tieu-de-1.jpg", "prompt": "Prompt <one> & more"},
         {"title": "Tiêu đề 2", "image": "image-2/tieu-de-2.jpg", "prompt": "Prompt two"},
     ])
-    assert html_out.count("<!-- wp:heading -->") == 2
+    assert html_out.count('<!-- wp:heading {"level":3} -->') == 2
+    assert html_out.count('<h3 class="wp-block-heading">') == 2
     assert html_out.count("<!-- wp:code -->") == 2
     assert 'src="image-1/tieu-de-1.jpg"' in html_out
     assert "<code>Prompt &lt;one&gt; &amp; more</code>" in html_out
@@ -810,7 +811,8 @@ try:
             art_file = article_dir / "article.html"
             assert art_file.exists() and done_evt["article_file"] == str(art_file)
             art_text = art_file.read_text(encoding="utf-8")
-            assert art_text.count("<!-- wp:heading -->") == 2
+            assert art_text.count('<!-- wp:heading {"level":3} -->') == 2
+            assert art_text.count('<h3 class="wp-block-heading">') == 2
             assert art_text.count("Article prompt body") == 2
             assert 'src="image-1/image-1.jpg"' in art_text
             assert 'src="image-2/image-2.jpg"' in art_text

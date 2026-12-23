@@ -1373,7 +1373,7 @@ def pick_random_title(title_text: str) -> str:
 
 
 def build_article_html(items: list[dict[str, Any]]) -> str:
-    """Build a WordPress (Gutenberg) article: for each item -> h2 title, image block, code block with prompt.
+    """Build a WordPress (Gutenberg) article: for each item -> h3 title, image block, code block with prompt.
 
     Each item: {"title": str, "image": str (relative path / filename), "prompt": str}
     """
@@ -1385,7 +1385,7 @@ def build_article_html(items: list[dict[str, Any]]) -> str:
         image = _html.escape((item.get("image") or "").strip(), quote=True)
         prompt = _html.escape((item.get("prompt") or "").strip())
         blocks.append(
-            f"<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">{title}</h2>\n<!-- /wp:heading -->\n\n"
+            f"<!-- wp:heading {{\"level\":3}} -->\n<h3 class=\"wp-block-heading\">{title}</h3>\n<!-- /wp:heading -->\n\n"
             f"<!-- wp:image -->\n<figure class=\"wp-block-image\"><img src=\"{image}\" alt=\"{title}\"/></figure>\n<!-- /wp:image -->\n\n"
             f"<!-- wp:code -->\n<pre class=\"wp-block-code\"><code>{prompt}</code></pre>\n<!-- /wp:code -->"
         )
