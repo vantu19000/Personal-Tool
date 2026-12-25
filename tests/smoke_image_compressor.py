@@ -41,7 +41,7 @@ def _create_test_image(format_name: str = "JPEG", size=(200, 200), color="blue")
 
 
 def test_compress_image_bytes():
-    """Test compressing JPEG, PNG, and WebP bytes."""
+    """Test compressing JPEG, PNG, and WebP bytes, including format conversion."""
     jpg_data = _create_test_image("JPEG")
     comp_bytes, fmt, orig_size, comp_size = services.compress_image_bytes(
         jpg_data, filename="sample.jpg", quality=50
@@ -57,6 +57,30 @@ def test_compress_image_bytes():
     )
     assert pfmt == "PNG"
     assert porig == len(png_data)
+
+    # PNG -> WebP conversion
+    webp_bytes, wfmt, _, _ = services.compress_image_bytes(
+        png_data, filename="sample.png", quality=75, output_format="webp"
+    )
+    assert wfmt == "WEBP"
+    with Image.open(io.BytesIO(webp_bytes)) as img:
+        assert img.format == "WEBP"
+
+    # RGBA PNG -> JPG conversion (alpha flattened onto white background)
+    rgba_img = Image.new("RGBA", (120, 120), color=(255, 0, 0, 128))
+    rgba_buf = io.BytesIO()
+    rgba_img.save(rgba_buf, format="PNG")
+    jpg_conv, jfmt, _, _ = services.compress_image_bytes(
+        rgba_buf.getvalue(), filename="alpha.png", quality=80, output_format="jpg"
+    )
+    assert jfmt == "JPEG"
+    with Image.open(io.BytesIO(jpg_conv)) as img:
+        assert img.format == "JPEG"
+        assert img.mode == "RGB"
+
+    assert services.resolve_output_filename("photo.png", "webp") == "photo.webp"
+    assert services.resolve_output_filename("photo.png", "jpg") == "photo.jpg"
+    assert services.resolve_output_filename("photo.png", "original") == "photo.png"
 
 
 def test_compress_directory_workflow():
@@ -162,6 +186,55 @@ def test_api_endpoints():
         assert os.path.exists(os.path.join(temp_dir, "backup", "test.jpg"))
 
 
+def test_output_format_api_endpoints():
+    """Test uploading and folder compression with output_format conversion."""
+    client = TestClient(app)
+
+    # 1. Upload PNG and request WebP output
+    png_data = _create_test_image("PNG", size=(150, 150), color="green")
+    upload_resp = client.post(
+        "/tools/image-compressor/compress-files",
+        data={"quality": "75", "output_format": "webp"},
+        files=[("file_0", ("sample.png", png_data, "image/png"))],
+    )
+    assert upload_resp.status_code == 200
+    upload_data = upload_resp.json()
+    assert upload_data["success"] is True
+    assert upload_data["output_format"] == "webp"
+    assert upload_data["files"][0]["filename"] == "sample.webp"
+    assert upload_data["files"][0]["format"] == "WEBP"
+
+    batch_id = upload_data["batch_id"]
+    zip_resp = client.get(f"/tools/image-compressor/download-zip/{batch_id}")
+    assert zip_resp.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(zip_resp.content)) as z:
+        assert "sample.webp" in z.namelist()
+
+    # 2. Folder compress with output_format=webp
+    with tempfile.TemporaryDirectory() as temp_dir:
+        test_img = os.path.join(temp_dir, "photo.png")
+        with open(test_img, "wb") as f:
+            f.write(png_data)
+
+        comp_resp = client.post(
+            "/tools/image-compressor/compress-folder",
+            json={
+                "folder_path": temp_dir,
+                "quality": 70,
+                "recursive": True,
+                "output_format": "webp",
+            },
+        )
+        assert comp_resp.status_code == 200
+        comp_json = comp_resp.json()
+        assert comp_json["success"] is True
+        assert comp_json["data"]["output_format"] == "webp"
+        assert comp_json["data"]["success_count"] == 1
+        assert os.path.exists(os.path.join(temp_dir, "backup", "photo.png"))
+        assert os.path.exists(os.path.join(temp_dir, "photo.webp"))
+        assert not os.path.exists(os.path.join(temp_dir, "photo.png"))
+
+
 def test_settings_block():
     """Test that image_compressor configuration block exists in settings."""
     client = TestClient(app)
@@ -179,6 +252,8 @@ if __name__ == "__main__":
     print("[PASS] compress_directory_workflow passed")
     test_api_endpoints()
     print("[PASS] test_api_endpoints passed")
+    test_output_format_api_endpoints()
+    print("[PASS] test_output_format_api_endpoints passed")
     test_settings_block()
     print("[PASS] test_settings_block passed")
     print("All smoke tests passed successfully!")

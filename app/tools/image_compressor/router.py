@@ -83,6 +83,7 @@ async def image_compressor_page(request: Request):
     default_quality = int(cfg.get("default_quality") or 20)
     default_quality = max(1, min(100, default_quality))
     backup_folder_name = str(cfg.get("backup_folder_name") or "backup")
+    default_output_format = services.normalize_output_format(cfg.get("default_output_format") or "original")
 
     return templates.TemplateResponse(
         request,
@@ -90,6 +91,7 @@ async def image_compressor_page(request: Request):
         {
             "active_tool": "image-compressor",
             "default_quality": default_quality,
+            "default_output_format": default_output_format,
             "backup_folder_name": backup_folder_name,
             "supported_extensions": sorted(list(services.SUPPORTED_EXTENSIONS)),
         },
@@ -110,6 +112,8 @@ async def compress_files(request: Request):
     except (ValueError, TypeError):
         quality = fallback_quality
 
+    output_format = services.normalize_output_format(form.get("output_format"))
+
     files = _collect_upload_files(form)
     if not files:
         return {"success": False, "error": "Chưa chọn tệp ảnh nào để nén."}
@@ -124,11 +128,13 @@ async def compress_files(request: Request):
         if not content:
             continue
 
+        out_filename = services.resolve_output_filename(filename, output_format)
         try:
             comp_bytes, fmt, orig_size, comp_size = services.compress_image_bytes(
                 content,
                 filename=filename,
                 quality=quality,
+                output_format=output_format,
             )
             saved_bytes = max(0, orig_size - comp_size)
             saved_pct = (
@@ -143,7 +149,8 @@ async def compress_files(request: Request):
 
             compressed_list.append({
                 "idx": len(compressed_list),
-                "filename": filename,
+                "filename": out_filename,
+                "orig_filename": filename,
                 "data": comp_bytes,
                 "orig_size": orig_size,
                 "orig_size_human": services.format_file_size(orig_size),
@@ -160,6 +167,7 @@ async def compress_files(request: Request):
             compressed_list.append({
                 "idx": len(compressed_list),
                 "filename": filename,
+                "orig_filename": filename,
                 "data": None,
                 "orig_size": len(content),
                 "orig_size_human": services.format_file_size(len(content)),
@@ -192,6 +200,7 @@ async def compress_files(request: Request):
         "success": True,
         "batch_id": batch_id,
         "quality": quality,
+        "output_format": output_format,
         "total_files": len(files),
         "total_orig_size": total_orig,
         "total_orig_human": services.format_file_size(total_orig),
@@ -299,6 +308,7 @@ class CompressFolderRequest(BaseModel):
     folder_path: str = Field(..., description="Đường dẫn thư mục")
     quality: int = Field(20, ge=1, le=100, description="Tỷ lệ nén % từ 1-100")
     recursive: bool = Field(True, description="Quét cả thư mục con")
+    output_format: str = Field("original", description="Định dạng ảnh đầu ra: original, jpg, webp, png")
 
 
 @router.post("/image-compressor/compress-folder", name="image-compressor-compress-folder")
@@ -316,6 +326,7 @@ async def compress_folder_endpoint(payload: CompressFolderRequest):
             quality=payload.quality,
             recursive=payload.recursive,
             backup_folder_name=backup_name,
+            output_format=payload.output_format,
         )
         return {"success": True, "data": summary}
     except Exception as exc:

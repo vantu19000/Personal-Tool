@@ -637,7 +637,19 @@
     "alert_compress_files_fail": "An error occurred while compressing images.",
     "alert_open_folder_fail": "Cannot open folder.",
     "alert_open_folder_error": "Error opening folder: {error}",
-    "alert_server_error": "Server connection error: {error}"
+    "alert_server_error": "Server connection error: {error}",
+    "output_format_label": "Output Image Format",
+    "output_format_original": "Keep Original",
+    "output_format_webp": "WebP · Best Compression",
+    "output_format_jpg": "JPG · Light & Universal",
+    "output_format_png": "PNG · Keep Transparency",
+    "output_format_hints": {
+      "original": "Keep each file's original format (JPG → JPG, PNG → PNG, WebP → WebP).",
+      "webp": "Recommended: WebP compresses ~25–40% smaller than JPG/PNG at similar quality while preserving transparency.",
+      "jpg": "Converting to JPG greatly reduces size (especially from PNG/BMP). Note: transparency becomes a white background.",
+      "png": "Convert to PNG to keep transparency. Best for graphics, icons, and logos."
+    },
+    "confirm_start_folder_fmt": "Confirm start compressing images in folder:\n{folder}\nOutput format: {format}\n\nAll original images will be safely moved into the 'backup' folder. Continue?"
   },
   "slufy": {
     "page_title": "Slufy & Case Converter",

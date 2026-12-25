@@ -21,6 +21,48 @@ import zipfile
 from PIL import Image, ImageOps
 
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
+SUPPORTED_OUTPUT_FORMATS = {"original", "jpg", "webp", "png"}
+
+_OUTPUT_EXT_MAP = {
+    "jpg": ".jpg",
+    "webp": ".webp",
+    "png": ".png",
+}
+
+
+def normalize_output_format(output_format: Optional[str]) -> str:
+    """Normalize output format option to one of: original, jpg, webp, png."""
+    if not output_format:
+        return "original"
+    fmt = str(output_format).strip().lower()
+    if fmt == "jpeg":
+        fmt = "jpg"
+    return fmt if fmt in SUPPORTED_OUTPUT_FORMATS else "original"
+
+
+def resolve_output_filename(filename: str, output_format: Optional[str] = "original") -> str:
+    """Return output filename with updated extension when converting formats."""
+    norm = normalize_output_format(output_format)
+    if norm == "original":
+        return filename
+    stem, _ = os.path.splitext(filename)
+    return f"{stem}{_OUTPUT_EXT_MAP[norm]}"
+
+
+def _prepare_rgb_image(img: Image.Image) -> Image.Image:
+    """Convert image to RGB, flattening transparency onto a white background."""
+    if img.mode in ("RGBA", "LA", "P"):
+        rgb_img = Image.new("RGB", img.size, (255, 255, 255))
+        if img.mode == "P":
+            img = img.convert("RGBA")
+        if img.mode in ("RGBA", "LA"):
+            rgb_img.paste(img, mask=img.split()[-1])
+        else:
+            rgb_img.paste(img)
+        return rgb_img
+    if img.mode != "RGB":
+        return img.convert("RGB")
+    return img
 
 # In-memory batch storage for multi-file downloads.
 # Format: { batch_id: { "created_at": float, "files": [ {"filename": str, "data": bytes, "size": int, ...} ] } }
@@ -79,8 +121,15 @@ def compress_image_bytes(
     input_bytes: bytes,
     filename: str,
     quality: int = 20,
+    output_format: str = "original",
 ) -> Tuple[bytes, str, int, int]:
-    """Compress image bytes given a quality ratio (1 to 100, integer).
+    """Compress image bytes given a quality ratio (1 to 100, integer) and optional output format.
+
+    Args:
+        input_bytes: Raw bytes of the input image.
+        filename: Original filename (used for extension detection).
+        quality: Compression quality 1-100.
+        output_format: 'original', 'jpg', 'webp', or 'png'.
 
     Returns:
         (compressed_bytes, format_name, original_size, compressed_size)
@@ -91,7 +140,17 @@ def compress_image_bytes(
     if orig_size == 0:
         raise ValueError("Tệp tin rỗng.")
 
-    ext = os.path.splitext(filename)[1].lower()
+    orig_ext = os.path.splitext(filename)[1].lower()
+    norm_format = normalize_output_format(output_format)
+    ext = orig_ext if norm_format == "original" else _OUTPUT_EXT_MAP[norm_format]
+
+    # Determine whether this operation changes the file format
+    is_same_format = (
+        norm_format == "original"
+        or (norm_format == "jpg" and orig_ext in (".jpg", ".jpeg"))
+        or (norm_format == "webp" and orig_ext == ".webp")
+        or (norm_format == "png" and orig_ext == ".png")
+    )
 
     try:
         with Image.open(io.BytesIO(input_bytes)) as img:
@@ -106,19 +165,7 @@ def compress_image_bytes(
 
             if ext in (".jpg", ".jpeg"):
                 save_format = "JPEG"
-                if img.mode in ("RGBA", "LA", "P"):
-                    # Create background for alpha if RGBA
-                    rgb_img = Image.new("RGB", img.size, (255, 255, 255))
-                    if img.mode == "P":
-                        img = img.convert("RGBA")
-                    if img.mode in ("RGBA", "LA"):
-                        rgb_img.paste(img, mask=img.split()[-1])
-                    else:
-                        rgb_img.paste(img)
-                    img = rgb_img
-                elif img.mode != "RGB":
-                    img = img.convert("RGB")
-
+                img = _prepare_rgb_image(img)
                 img.save(
                     output_io,
                     format="JPEG",
@@ -129,6 +176,8 @@ def compress_image_bytes(
 
             elif ext == ".webp":
                 save_format = "WEBP"
+                if img.mode not in ("RGB", "RGBA"):
+                    img = img.convert("RGBA" if "A" in img.getbands() or img.mode == "P" else "RGB")
                 img.save(
                     output_io,
                     format="WEBP",
@@ -185,8 +234,7 @@ def compress_image_bytes(
                 # Default fallback using img.format
                 save_format = (img.format or "JPEG").upper()
                 if save_format in ("JPEG", "JPG"):
-                    if img.mode != "RGB":
-                        img = img.convert("RGB")
+                    img = _prepare_rgb_image(img)
                     img.save(
                         output_io,
                         format="JPEG",
@@ -199,9 +247,9 @@ def compress_image_bytes(
             compressed_bytes = output_io.getvalue()
             comp_size = len(compressed_bytes)
 
-            # If compression ended up larger (e.g. at 99-100% on already compressed image),
-            # keep original to prevent file growth
-            if comp_size > orig_size:
+            # Only fall back to original bytes when keeping the same format,
+            # so format conversions always return the requested format.
+            if is_same_format and comp_size > orig_size:
                 return input_bytes, save_format, orig_size, orig_size
 
             return compressed_bytes, save_format, orig_size, comp_size
@@ -279,15 +327,17 @@ def compress_directory(
     quality: int = 20,
     recursive: bool = True,
     backup_folder_name: str = "backup",
+    output_format: str = "original",
 ) -> Dict[str, Any]:
     """Compress all images in folder.
     
     For each image:
-    1. Compress into temporary file.
+    1. Compress (and optionally convert format) into temporary file.
     2. Move original image into backup directory (preserving relative path).
-    3. Replace original file with compressed file.
+    3. Place compressed file in the target path (replacing original or using new extension).
     """
     quality = max(1, min(100, int(quality)))
+    norm_format = normalize_output_format(output_format)
     folder_path = os.path.abspath(folder_path)
     backup_dir = os.path.abspath(os.path.join(folder_path, backup_folder_name))
     os.makedirs(backup_dir, exist_ok=True)
@@ -311,6 +361,19 @@ def compress_directory(
         orig_size = item["size"]
         total_orig_size += orig_size
 
+        out_filename = resolve_output_filename(filename, norm_format)
+        target_dir = os.path.dirname(full_path)
+        target_path = os.path.join(target_dir, out_filename)
+        if os.path.normcase(os.path.abspath(target_path)) != os.path.normcase(os.path.abspath(full_path)):
+            if os.path.exists(target_path):
+                stem, target_ext = os.path.splitext(out_filename)
+                counter = 1
+                while os.path.exists(os.path.join(target_dir, f"{stem}_{counter}{target_ext}")):
+                    counter += 1
+                out_filename = f"{stem}_{counter}{target_ext}"
+                target_path = os.path.join(target_dir, out_filename)
+
+        out_rel_path = os.path.relpath(target_path, folder_path)
         temp_compressed = full_path + f".tmp_{uuid.uuid4().hex[:8]}.compress"
         backup_dest = os.path.join(backup_dir, rel_path)
 
@@ -323,6 +386,7 @@ def compress_directory(
                 raw_bytes,
                 filename=filename,
                 quality=quality,
+                output_format=norm_format,
             )
 
             # Write compressed output to temp file
@@ -337,7 +401,7 @@ def compress_directory(
             shutil.move(full_path, backup_dest)
 
             # 3. Move compressed temp file to target path
-            shutil.move(temp_compressed, full_path)
+            shutil.move(temp_compressed, target_path)
 
             total_new_size += new_size
             success_count += 1
@@ -347,8 +411,11 @@ def compress_directory(
             )
 
             results.append({
-                "filename": filename,
-                "rel_path": rel_path,
+                "filename": out_filename,
+                "orig_filename": filename,
+                "rel_path": out_rel_path,
+                "orig_rel_path": rel_path,
+                "format": fmt,
                 "orig_size": orig_size,
                 "orig_size_human": format_file_size(orig_size),
                 "new_size": new_size,
@@ -372,7 +439,10 @@ def compress_directory(
             total_new_size += orig_size
             results.append({
                 "filename": filename,
+                "orig_filename": filename,
                 "rel_path": rel_path,
+                "orig_rel_path": rel_path,
+                "format": "N/A",
                 "orig_size": orig_size,
                 "orig_size_human": format_file_size(orig_size),
                 "new_size": orig_size,
@@ -395,6 +465,7 @@ def compress_directory(
     return {
         "folder_path": folder_path,
         "backup_dir": backup_dir,
+        "output_format": norm_format,
         "total_images": len(images),
         "success_count": success_count,
         "failed_count": failed_count,
@@ -412,12 +483,22 @@ def compress_directory(
 def create_zip_archive(files_data: List[Dict[str, Any]]) -> bytes:
     """Create in-memory zip archive containing compressed images."""
     zip_buffer = io.BytesIO()
+    used_names: set[str] = set()
     with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
         for item in files_data:
             fname = item.get("filename") or "image"
             data = item.get("data")
-            if data:
-                zip_file.writestr(fname, data)
+            if not data:
+                continue
+            unique_name = fname
+            if unique_name.lower() in used_names:
+                stem, ext = os.path.splitext(fname)
+                counter = 1
+                while f"{stem}_{counter}{ext}".lower() in used_names:
+                    counter += 1
+                unique_name = f"{stem}_{counter}{ext}"
+            used_names.add(unique_name.lower())
+            zip_file.writestr(unique_name, data)
     return zip_buffer.getvalue()
 
 

@@ -637,7 +637,19 @@
     "alert_compress_files_fail": "Có lỗi xảy ra khi nén ảnh.",
     "alert_open_folder_fail": "Không thể mở thư mục.",
     "alert_open_folder_error": "Lỗi khi mở thư mục: {error}",
-    "alert_server_error": "Lỗi kết nối máy chủ: {error}"
+    "alert_server_error": "Lỗi kết nối máy chủ: {error}",
+    "output_format_label": "Định dạng ảnh đầu ra",
+    "output_format_original": "Giữ nguyên gốc",
+    "output_format_webp": "WebP · Nén tốt nhất",
+    "output_format_jpg": "JPG · Nhẹ & phổ biến",
+    "output_format_png": "PNG · Giữ trong suốt",
+    "output_format_hints": {
+      "original": "Giữ nguyên định dạng gốc của từng tệp (JPG → JPG, PNG → PNG, WebP → WebP).",
+      "webp": "Khuyên dùng: WebP nén nhỏ hơn JPG/PNG khoảng 25–40% ở cùng chất lượng và vẫn giữ nền trong suốt.",
+      "jpg": "Chuyển sang JPG giúp giảm dung lượng mạnh (đặc biệt từ PNG/BMP). Lưu ý: nền trong suốt sẽ chuyển thành nền trắng.",
+      "png": "Chuyển sang PNG để giữ độ trong suốt. Phù hợp với ảnh đồ họa, icon, logo."
+    },
+    "confirm_start_folder_fmt": "Xác nhận bắt đầu nén ảnh trong thư mục:\n{folder}\nĐịnh dạng đầu ra: {format}\n\nTất cả ảnh gốc sẽ được sao lưu an toàn vào thư mục 'backup'. Tiếp tục?"
   },
   "slufy": {
     "page_title": "Slufy & Case Converter",

@@ -103,6 +103,7 @@ def test_extract_and_replace_images_preserves_gutenberg(tmp_path: Path):
 def test_merge_contents_append_and_prepend():
     assert services.merge_contents("<p>Old</p>", "<p>New</p>", "append") == "<p>Old</p>\n\n<p>New</p>"
     assert services.merge_contents("<p>Old</p>", "<p>New</p>", "prepend") == "<p>New</p>\n\n<p>Old</p>"
+    assert services.merge_contents("<p>Old</p>", "<p>New</p>", "replace") == "<p>New</p>"
     assert services.merge_contents("", "<p>New</p>", "append") == "<p>New</p>"
 
 

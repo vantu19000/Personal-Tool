@@ -530,14 +530,17 @@ def merge_contents(
     position: str = "append",
     separator: str = "\n\n",
 ) -> str:
-    """Merge existing WordPress post HTML with newly prepared HTML."""
+    """Merge existing WordPress post HTML with newly prepared HTML (append, prepend, or replace)."""
     existing = (existing_html or "").strip()
     incoming = (new_html or "").strip()
+    pos = (position or "append").strip().lower()
+    if pos == "replace":
+        return incoming
     if not existing:
         return incoming
     if not incoming:
         return existing
-    if (position or "append").strip().lower() == "prepend":
+    if pos == "prepend":
         return f"{incoming}{separator}{existing}"
     return f"{existing}{separator}{incoming}"
 

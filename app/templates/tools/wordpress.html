@@ -219,6 +219,10 @@
                         <input type="radio" name="merge-position" value="prepend" class="accent-sky-600">
                         <span>Ghép vào đầu bài viết hiện tại (Prepend)</span>
                     </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer text-rose-600 dark:text-rose-400 font-medium">
+                        <input type="radio" name="merge-position" value="replace" class="accent-rose-600">
+                        <span>Thay thế toàn bộ nội dung hiện tại (Replace)</span>
+                    </label>
                 </div>
 
                 <!-- Scan error -->
@@ -613,7 +617,10 @@ document.addEventListener("DOMContentLoaded", () => {
             const linkHtml = data.post?.link
                 ? ` <a href="${escapeHtml(data.post.link)}" target="_blank" rel="noopener" class="underline font-bold ml-1">Xem bài viết trên web ↗</a>`
                 : "";
-            modalResultMessage.innerHTML = `Cập nhật thành công! Đã upload <strong>${data.uploaded_count}</strong> ảnh, ghép HTML (${data.original_length.toLocaleString()} + ${data.added_length.toLocaleString()} → ${data.merged_length.toLocaleString()} ký tự).${linkHtml}`;
+            const summaryText = data.position === "replace"
+                ? `đã thay thế toàn bộ nội dung (${data.original_length.toLocaleString()} → ${data.merged_length.toLocaleString()} ký tự).`
+                : `ghép HTML (${data.original_length.toLocaleString()} + ${data.added_length.toLocaleString()} → ${data.merged_length.toLocaleString()} ký tự).`;
+            modalResultMessage.innerHTML = `Cập nhật thành công! Đã upload <strong>${data.uploaded_count}</strong> ảnh, ${summaryText}${linkHtml}`;
 
             // Refresh current preview and post table
             if (data.post && data.post.content != null) {

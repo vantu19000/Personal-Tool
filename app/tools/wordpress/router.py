@@ -34,7 +34,7 @@ class ScanFolderRequest(BaseModel):
 class MergePostRequest(BaseModel):
     folder_path: str = Field(..., description="Đường dẫn thư mục chứa file HTML và ảnh")
     html_filename: Optional[str] = Field(None, description="Tên file HTML (mặc định article.html)")
-    position: str = Field("append", description="append hoặc prepend")
+    position: str = Field("append", description="append, prepend hoặc replace")
 
 
 @router.get("/wordpress", name="wordpress")
@@ -158,7 +158,7 @@ async def merge_post_content(post_id: int, payload: MergePostRequest):
 
         # 3. Merge existing content with newly prepared HTML
         position = (payload.position or "append").strip().lower()
-        if position not in ("append", "prepend"):
+        if position not in ("append", "prepend", "replace"):
             position = "append"
         merged_html = services.merge_contents(
             current_post["content"],
